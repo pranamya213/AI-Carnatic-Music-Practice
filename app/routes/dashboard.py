@@ -7,10 +7,17 @@ from app.utilities.decorators import role_required
 from app.models.lesson import Lesson
 from app.models.user import User
 from app.models.practice_attempt import PracticeAttempt
+from app.models.practice_session import PracticeSession
+from app.models.practice_run import PracticeRun
+from app.models.swara_attempt import SwaraAttempt
 from app.extensions import db
-from app.services.audio_processor import process_reference_audio
 from app.services.pitch_analyzer import analyze_pitch_for_lesson
 from app.services.swara_mapper import analyze_swaras_for_lesson
+from app.services.practice_evaluator import (
+    evaluate_swara_attempt,
+    evaluate_run,
+    validate_attempt
+)
 
 dashboard_bp = Blueprint('dashboard', __name__)
 
@@ -202,6 +209,7 @@ def create_lesson():
         # Audio Processing
         if filename:
             try:
+                from app.services.audio_processor import process_reference_audio
                 metadata = process_reference_audio(file_path, current_app.config['UPLOAD_FOLDER'], filename)
                 new_lesson.audio_duration = metadata['audio_duration']
                 new_lesson.audio_original_sr = metadata['audio_original_sr']
@@ -301,6 +309,7 @@ def edit_lesson(lesson_id):
                 
                 # Audio Processing for new file
                 try:
+                    from app.services.audio_processor import process_reference_audio
                     metadata = process_reference_audio(file_path, current_app.config['UPLOAD_FOLDER'], filename)
                     lesson.audio_duration = metadata['audio_duration']
                     lesson.audio_original_sr = metadata['audio_original_sr']
@@ -546,6 +555,60 @@ def uploaded_practice_file(filename):
         
     return send_from_directory(practice_dir, normalized_filename)
 
+@dashboard_bp.route('/student/lessons/<int:lesson_id>/practice-attempts/<int:attempt_id>/delete', methods=['POST'])
+@login_required
+@role_required('student')
+def delete_practice_attempt(lesson_id, attempt_id):
+    """
+    Securely deletes a student's own manually uploaded practice recording and associated files.
+    Ensures strict ownership, lesson association, and path traversal protection.
+    """
+    attempt = PracticeAttempt.query.get_or_404(attempt_id)
+
+    if attempt.student_id != current_user.id or attempt.lesson_id != lesson_id:
+        abort(403)
+
+    practice_dir = os.path.abspath(os.path.join(current_app.config['UPLOAD_FOLDER'], 'practice'))
+
+    # Identify associated files to remove
+    files_to_delete = []
+    if attempt.practice_audio_filename:
+        files_to_delete.append(attempt.practice_audio_filename)
+    if attempt.comparison_data_filename:
+        files_to_delete.append(attempt.comparison_data_filename)
+    if attempt.comparison_plot_filename:
+        files_to_delete.append(attempt.comparison_plot_filename)
+
+    # Perform path traversal validation and deletion
+    for rel_path in files_to_delete:
+        normalized_rel = rel_path.replace('\\', '/').strip('/')
+        full_path = os.path.abspath(os.path.join(practice_dir, normalized_rel))
+
+        # Security check: must be strictly within practice_dir and not equal to practice_dir
+        if not full_path.startswith(practice_dir + os.sep):
+            current_app.logger.error(f"Path traversal attempt blocked: {full_path}")
+            abort(400)
+
+        # Remove file if it exists on disk
+        if os.path.exists(full_path) and os.path.isfile(full_path):
+            try:
+                os.remove(full_path)
+            except OSError as e:
+                current_app.logger.error(f"Failed to delete practice file {full_path}: {e}")
+                flash(f"Failed to delete recording file: {e}", "danger")
+                return redirect(url_for('dashboard.student_lesson_details', lesson_id=lesson_id))
+
+    try:
+        db.session.delete(attempt)
+        db.session.commit()
+        flash("Practice recording deleted successfully.", "success")
+    except Exception as e:
+        db.session.rollback()
+        current_app.logger.exception(f"Error deleting practice attempt record: {e}")
+        flash("Failed to delete practice recording database record.", "danger")
+
+    return redirect(url_for('dashboard.student_lesson_details', lesson_id=lesson_id))
+
 @dashboard_bp.route('/student/lessons/<int:lesson_id>/practice/<int:attempt_id>/compare', methods=['POST'])
 @login_required
 @role_required('student')
@@ -591,3 +654,421 @@ def compare_practice_attempt(lesson_id, attempt_id):
 @role_required('admin')
 def admin():
     return render_template('dashboard/admin.html')
+
+
+# ==============================================================================
+# Phase 2B: Practice Scoring & Session Integration Endpoints
+# ==============================================================================
+
+def _parse_expected_swara_sequence(raw_sequence):
+    """Parses expected swara sequence string into list of normalized swara tokens."""
+    if not raw_sequence or not isinstance(raw_sequence, str):
+        return []
+    import re
+    cleaned = re.sub(r'[|;,]', ' ', raw_sequence)
+    cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+    if not cleaned:
+        return []
+    return [t for t in cleaned.split(' ') if t and t != '|']
+
+
+@dashboard_bp.route('/student/lessons/<int:lesson_id>/practice-sessions', methods=['POST'])
+@login_required
+@role_required('student')
+def create_practice_session(lesson_id):
+    """
+    Creates a new practice session for the student on the specified lesson.
+    Validates teacher-student connection.
+    """
+    lesson = Lesson.query.get_or_404(lesson_id)
+    teacher_ids = [t.id for t in current_user.teachers]
+    if lesson.teacher_id not in teacher_ids:
+        return jsonify({'error': 'Unauthorized access to this lesson.'}), 403
+
+    expected_swaras = _parse_expected_swara_sequence(lesson.expected_swara_sequence)
+    total_expected = len(expected_swaras)
+
+    payload = request.get_json(silent=True) or {}
+    session_mode = payload.get('session_mode', 'self_paced')
+    if session_mode not in ('self_paced', 'guided'):
+        session_mode = 'self_paced'
+
+    try:
+        session = PracticeSession(
+            lesson_id=lesson.id,
+            student_id=current_user.id,
+            session_mode=session_mode,
+            total_expected_swaras=total_expected,
+            completed_swaras_count=0
+        )
+        db.session.add(session)
+        db.session.commit()
+
+        return jsonify({
+            'status': 'success',
+            'session': {
+                'id': session.id,
+                'lesson_id': session.lesson_id,
+                'student_id': session.student_id,
+                'session_mode': session.session_mode,
+                'total_expected_swaras': session.total_expected_swaras,
+                'completed_swaras_count': session.completed_swaras_count,
+                'created_at': session.created_at.isoformat() if session.created_at else None
+            }
+        }), 201
+    except Exception as e:
+        db.session.rollback()
+        current_app.logger.exception(f"Error creating practice session: {e}")
+        return jsonify({'error': 'Failed to create practice session.'}), 500
+
+
+@dashboard_bp.route('/student/practice-sessions/<int:session_id>/runs', methods=['POST'])
+@login_required
+@role_required('student')
+def create_practice_run(session_id):
+    """
+    Starts a new PracticeRun under the given session with sequential run_number.
+    Enforces student ownership of the session.
+    """
+    session = PracticeSession.query.get_or_404(session_id)
+    if session.student_id != current_user.id:
+        return jsonify({'error': 'Unauthorized access to this practice session.'}), 403
+
+    try:
+        # Determine next sequential run_number for this session
+        existing_runs = PracticeRun.query.filter_by(session_id=session.id).all()
+        if existing_runs:
+            next_run_number = max(r.run_number for r in existing_runs) + 1
+        else:
+            next_run_number = 1
+
+        run = PracticeRun(
+            session_id=session.id,
+            run_number=next_run_number,
+            total_expected_swaras=session.total_expected_swaras,
+            completed_swaras_count=0
+        )
+        db.session.add(run)
+        db.session.commit()
+
+        return jsonify({
+            'status': 'success',
+            'run': {
+                'id': run.id,
+                'session_id': run.session_id,
+                'run_number': run.run_number,
+                'total_expected_swaras': run.total_expected_swaras,
+                'completed_swaras_count': run.completed_swaras_count,
+                'created_at': run.created_at.isoformat() if run.created_at else None
+            }
+        }), 201
+    except Exception as e:
+        db.session.rollback()
+        current_app.logger.exception(f"Error creating practice run: {e}")
+        return jsonify({'error': 'Failed to create practice run.'}), 500
+
+
+@dashboard_bp.route('/student/practice-runs/<int:run_id>/attempts', methods=['POST'])
+@login_required
+@role_required('student')
+def record_swara_attempt(run_id):
+    """
+    Records an individual swara singing attempt for the given run.
+    Validates ownership, swara sequence position, attempt numbering, and telemetry.
+    Stores the attempt and returns its score, feedback, and progression validity.
+    """
+    run = PracticeRun.query.get_or_404(run_id)
+    session = run.session
+    if session.student_id != current_user.id:
+        return jsonify({'error': 'Unauthorized access to this practice run.'}), 403
+
+    lesson = session.lesson
+    expected_swaras = _parse_expected_swara_sequence(lesson.expected_swara_sequence)
+    if not expected_swaras:
+        return jsonify({'error': 'Lesson does not have an expected swara sequence.'}), 400
+
+    payload = request.get_json(silent=True)
+    if not payload or not isinstance(payload, dict):
+        return jsonify({'error': 'Invalid or missing JSON payload.'}), 400
+
+    swara_index = payload.get('swara_index')
+    if isinstance(swara_index, bool) or not isinstance(swara_index, int) or swara_index < 0 or swara_index >= len(expected_swaras):
+        return jsonify({'error': f"Invalid swara_index. Must be an integer between 0 and {len(expected_swaras) - 1}."}), 400
+
+    target_swara = expected_swaras[swara_index]
+
+    # Check existing attempts for this swara position within this run
+    existing_attempts = SwaraAttempt.query.filter_by(run_id=run.id, swara_index=swara_index).all()
+    already_progressed = any(
+        a.accuracy_score is not None and a.accuracy_score > 0 and
+        a.stability_score is not None and a.stability_score > 0 and
+        a.feedback_label not in ('wrong_note', 'incomplete_hold')
+        for a in existing_attempts
+    )
+
+    # Automatically increment attempt_number per swara position
+    current_attempt_count = len(existing_attempts) + 1
+
+    try:
+        # Evaluate attempt using pure evaluator service
+        evaluation = evaluate_swara_attempt(payload, target_swara, attempt_count=current_attempt_count)
+    except ValueError as ve:
+        return jsonify({'error': str(ve)}), 400
+    except Exception as e:
+        current_app.logger.exception(f"Unexpected error in swara evaluation: {e}")
+        return jsonify({'error': 'Failed to evaluate attempt telemetry.'}), 400
+
+    try:
+        # Create and persist SwaraAttempt record
+        swara_attempt = SwaraAttempt(
+            run_id=run.id,
+            swara_index=swara_index,
+            expected_swara=target_swara,
+            detected_swara=evaluation['detected_swara'],
+            attempt_number=current_attempt_count,
+            mean_cents_deviation=evaluation['mean_cents_deviation'],
+            cents_std_dev=evaluation['cents_std_dev'],
+            duration_ms=evaluation['duration_ms'],
+            accuracy_score=evaluation['accuracy_score'],
+            stability_score=evaluation['stability_score'],
+            composite_score=evaluation['composite_score'],
+            feedback_label=evaluation['feedback_label']
+        )
+        db.session.add(swara_attempt)
+
+        # Update run completed_swaras_count if this attempt is progression-valid and position wasn't previously completed
+        if evaluation['is_progression_valid'] and not already_progressed:
+            # Completed positions count is based on unique completed swara indices
+            run.completed_swaras_count = max(run.completed_swaras_count, swara_index + 1)
+            session.completed_swaras_count = max(session.completed_swaras_count, run.completed_swaras_count)
+
+        db.session.commit()
+
+        return jsonify({
+            'status': 'success',
+            'attempt': {
+                'id': swara_attempt.id,
+                'run_id': swara_attempt.run_id,
+                'swara_index': swara_attempt.swara_index,
+                'expected_swara': swara_attempt.expected_swara,
+                'detected_swara': swara_attempt.detected_swara,
+                'attempt_number': swara_attempt.attempt_number,
+                'mean_cents_deviation': swara_attempt.mean_cents_deviation,
+                'cents_std_dev': swara_attempt.cents_std_dev,
+                'duration_ms': swara_attempt.duration_ms,
+                'accuracy_score': swara_attempt.accuracy_score,
+                'stability_score': swara_attempt.stability_score,
+                'composite_score': swara_attempt.composite_score,
+                'final_score': evaluation['final_score'],
+                'feedback_label': swara_attempt.feedback_label,
+                'is_progression_valid': evaluation['is_progression_valid']
+            }
+        }), 201
+    except Exception as e:
+        db.session.rollback()
+        current_app.logger.exception(f"Error persisting swara attempt: {e}")
+        return jsonify({'error': 'Failed to save swara attempt.'}), 500
+
+
+@dashboard_bp.route('/student/practice-runs/<int:run_id>/complete', methods=['POST'])
+@login_required
+@role_required('student')
+def complete_practice_run(run_id):
+    """
+    Completes and evaluates a PracticeRun.
+    Calculates final run scores using evaluate_run(), updates session aggregates,
+    and supports partial runs without false completion flags.
+    """
+    run = PracticeRun.query.get_or_404(run_id)
+    session = run.session
+    if session.student_id != current_user.id:
+        return jsonify({'error': 'Unauthorized access to this practice run.'}), 403
+
+    lesson = session.lesson
+    expected_swaras = _parse_expected_swara_sequence(lesson.expected_swara_sequence)
+    total_expected = len(expected_swaras)
+    if total_expected <= 0:
+        total_expected = run.total_expected_swaras or 0
+
+    try:
+        # Retrieve all recorded attempts for this run, ordered by swara_index and attempt_number
+        all_attempts = SwaraAttempt.query.filter_by(run_id=run.id).order_by(
+            SwaraAttempt.swara_index.asc(),
+            SwaraAttempt.attempt_number.asc()
+        ).all()
+
+        # Group attempts by swara_index
+        attempts_by_index = {}
+        for a in all_attempts:
+            attempts_by_index.setdefault(a.swara_index, []).append(a)
+
+        # For each swara position, identify the final progression-valid attempt (if any)
+        # and compute its retry-adjusted score
+        swara_final_scores = []
+        valid_deviations = []
+        valid_stabilities = []
+        completed_positions = 0
+
+        for idx in range(total_expected):
+            pos_attempts = attempts_by_index.get(idx, [])
+            if not pos_attempts:
+                swara_final_scores.append(0.0)
+                continue
+
+            # Look for the last progression-valid attempt
+            valid_attempt = None
+            for att in reversed(pos_attempts):
+                is_valid = (
+                    att.accuracy_score is not None and att.accuracy_score > 0 and
+                    att.stability_score is not None and att.stability_score > 0 and
+                    att.feedback_label not in ('wrong_note', 'incomplete_hold') and
+                    att.duration_ms >= 550.0 and
+                    abs(att.mean_cents_deviation or 999.0) < 50.0 and
+                    (att.cents_std_dev or 999.0) <= 35.0
+                )
+                if is_valid:
+                    valid_attempt = att
+                    break
+
+            if valid_attempt:
+                completed_positions += 1
+                from app.services.practice_evaluator import calculate_retry_factor
+                rf = calculate_retry_factor(len(pos_attempts))
+                score = (valid_attempt.composite_score or 0.0) * rf
+                swara_final_scores.append(round(score, 2))
+                if valid_attempt.mean_cents_deviation is not None:
+                    valid_deviations.append(abs(valid_attempt.mean_cents_deviation))
+                if valid_attempt.stability_score is not None:
+                    valid_stabilities.append(valid_attempt.stability_score)
+            else:
+                swara_final_scores.append(0.0)
+
+        # Evaluate the run via pure evaluator service
+        run_evaluation = evaluate_run(
+            total_expected_swaras=total_expected,
+            swara_scores=swara_final_scores,
+            completed_swaras_count=completed_positions
+        )
+
+        # Update PracticeRun fields
+        run.completed_swaras_count = completed_positions
+        run.overall_score = run_evaluation['overall_score']
+        run.average_cents_deviation = round(sum(valid_deviations) / len(valid_deviations), 2) if valid_deviations else None
+        run.average_stability_score = round(sum(valid_stabilities) / len(valid_stabilities), 2) if valid_stabilities else None
+
+        # Update parent PracticeSession aggregates across all completed runs
+        all_session_runs = PracticeRun.query.filter_by(session_id=session.id).all()
+        completed_runs = [r for r in all_session_runs if r.overall_score is not None]
+
+        session.completed_swaras_count = max(
+            [r.completed_swaras_count for r in all_session_runs] + [0]
+        )
+        if completed_runs:
+            session.overall_score = round(
+                max(r.overall_score for r in completed_runs), 2
+            )
+            valid_run_devs = [r.average_cents_deviation for r in completed_runs if r.average_cents_deviation is not None]
+            session.average_cents_deviation = round(sum(valid_run_devs) / len(valid_run_devs), 2) if valid_run_devs else None
+            valid_run_stabs = [r.average_stability_score for r in completed_runs if r.average_stability_score is not None]
+            session.average_stability_score = round(sum(valid_run_stabs) / len(valid_run_stabs), 2) if valid_run_stabs else None
+
+        db.session.commit()
+
+        return jsonify({
+            'status': 'success',
+            'run': {
+                'id': run.id,
+                'run_number': run.run_number,
+                'total_expected_swaras': run.total_expected_swaras,
+                'completed_swaras_count': run.completed_swaras_count,
+                'overall_score': run.overall_score,
+                'completed_quality_average': run_evaluation['completed_quality_average'],
+                'average_cents_deviation': run.average_cents_deviation,
+                'average_stability_score': run.average_stability_score,
+                'is_complete': run_evaluation['is_complete']
+            },
+            'session': {
+                'id': session.id,
+                'overall_score': session.overall_score,
+                'completed_swaras_count': session.completed_swaras_count,
+                'total_expected_swaras': session.total_expected_swaras,
+                'average_cents_deviation': session.average_cents_deviation,
+                'average_stability_score': session.average_stability_score
+            }
+        }), 200
+    except Exception as e:
+        db.session.rollback()
+        current_app.logger.exception(f"Error completing practice run: {e}")
+        return jsonify({'error': 'Failed to complete practice run.'}), 500
+
+
+@dashboard_bp.route('/student/lessons/<int:lesson_id>/practice-history', methods=['GET'])
+@login_required
+@role_required('student')
+def get_practice_history(lesson_id):
+    """
+    Returns full practice session, run, and attempt history for the student on this lesson.
+    Enforces student ownership and lesson access.
+    """
+    lesson = Lesson.query.get_or_404(lesson_id)
+    teacher_ids = [t.id for t in current_user.teachers]
+    if lesson.teacher_id not in teacher_ids:
+        return jsonify({'error': 'Unauthorized access to this lesson.'}), 403
+
+    sessions = PracticeSession.query.filter_by(
+        lesson_id=lesson.id,
+        student_id=current_user.id
+    ).order_by(PracticeSession.created_at.desc()).all()
+
+    history = []
+    for s in sessions:
+        runs_data = []
+        for r in sorted(s.runs, key=lambda x: x.run_number):
+            attempts_data = []
+            for a in sorted(r.swara_attempts, key=lambda x: (x.swara_index, x.attempt_number)):
+                attempts_data.append({
+                    'id': a.id,
+                    'swara_index': a.swara_index,
+                    'expected_swara': a.expected_swara,
+                    'detected_swara': a.detected_swara,
+                    'attempt_number': a.attempt_number,
+                    'mean_cents_deviation': a.mean_cents_deviation,
+                    'cents_std_dev': a.cents_std_dev,
+                    'duration_ms': a.duration_ms,
+                    'accuracy_score': a.accuracy_score,
+                    'stability_score': a.stability_score,
+                    'composite_score': a.composite_score,
+                    'feedback_label': a.feedback_label,
+                    'created_at': a.created_at.isoformat() if a.created_at else None
+                })
+
+            runs_data.append({
+                'id': r.id,
+                'run_number': r.run_number,
+                'total_expected_swaras': r.total_expected_swaras,
+                'completed_swaras_count': r.completed_swaras_count,
+                'overall_score': r.overall_score,
+                'average_cents_deviation': r.average_cents_deviation,
+                'average_stability_score': r.average_stability_score,
+                'created_at': r.created_at.isoformat() if r.created_at else None,
+                'attempts': attempts_data
+            })
+
+        history.append({
+            'id': s.id,
+            'lesson_id': s.lesson_id,
+            'session_mode': s.session_mode,
+            'total_expected_swaras': s.total_expected_swaras,
+            'completed_swaras_count': s.completed_swaras_count,
+            'overall_score': s.overall_score,
+            'average_cents_deviation': s.average_cents_deviation,
+            'average_stability_score': s.average_stability_score,
+            'created_at': s.created_at.isoformat() if s.created_at else None,
+            'runs': runs_data
+        })
+
+    return jsonify({
+        'status': 'success',
+        'lesson_id': lesson.id,
+        'sessions': history
+    }), 200

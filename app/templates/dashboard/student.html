@@ -34,6 +34,7 @@
                     <div class="p-4 border border-gold-muted rounded" style="background: rgba(0,0,0,0.3);">
                         <h5 class="text-gold mb-3">Connect with your Teacher</h5>
                         <form method="POST" action="{{ url_for('dashboard.student') }}" class="row g-3 align-items-center">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <div class="col-auto">
                                 <label for="teacher_code" class="visually-hidden">Teacher Code</label>
                                 <input type="text" class="form-control bg-dark text-cream border-gold-muted" id="teacher_code" name="teacher_code" placeholder="e.g. TCH-1234" required>

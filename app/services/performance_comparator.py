@@ -116,6 +116,8 @@ def compare_performances(lesson, attempt, upload_folder, student_shruti):
     deviations = []
     matched_swara_frames = 0
     compared_swara_frames = 0
+    matched_octave_frames = 0
+    compared_octave_frames = 0
     
     alignment_data = []
     
@@ -129,28 +131,47 @@ def compare_performances(lesson, attempt, upload_folder, student_shruti):
         t_swara = t_frame.get('swara')
         s_swara = s_frame.get('swara')
         
+        t_octave = t_frame.get('octave')
+        s_octave = s_frame.get('octave')
         diff = None
         if t_cents is not None and s_cents is not None:
             diff = s_cents - t_cents
             deviations.append(abs(diff))
             
-            # Compare swaras
+            # Compare swaras (ignoring octave)
             if t_swara and not t_swara.startswith('~') and s_swara and not s_swara.startswith('~'):
                 compared_swara_frames += 1
                 if t_swara == s_swara:
                     matched_swara_frames += 1
+                # Compare both swara and octave when octave values are available
+                if t_octave is not None and s_octave is not None:
+                    compared_octave_frames += 1
+                    octave_matched = False
+                    if t_swara == s_swara:
+                        if t_octave == s_octave:
+                            octave_matched = True
+                        else:
+                            try:
+                                octave_matched = int(t_octave) == int(s_octave)
+                            except (ValueError, TypeError):
+                                pass
+                    if octave_matched:
+                        matched_octave_frames += 1
         
         alignment_data.append({
             "teacher_time": t_frame['time'],
             "student_time": s_frame['time'],
             "teacher_swara": t_swara,
             "student_swara": s_swara,
+            "teacher_octave": t_octave,
+            "student_octave": s_octave,
             "teacher_relative_pitch": t_cents,
             "student_relative_pitch": s_cents,
             "pitch_difference_cents": diff
         })
         
     swara_match_percentage = (matched_swara_frames / compared_swara_frames * 100.0) if compared_swara_frames > 0 else 0.0
+    octave_match_percentage = (matched_octave_frames / compared_octave_frames * 100.0) if compared_octave_frames > 0 else 0.0
     mean_deviation = float(np.mean(deviations)) if deviations else 0.0
     median_deviation = float(np.median(deviations)) if deviations else 0.0
     
@@ -174,6 +195,7 @@ def compare_performances(lesson, attempt, upload_folder, student_shruti):
         "mean_pitch_deviation_cents": mean_deviation,
         "median_pitch_deviation_cents": median_deviation,
         "swara_match_percentage": swara_match_percentage,
+        "octave_match_percentage": octave_match_percentage,
         "alignment": alignment_data
     }
     
@@ -188,6 +210,7 @@ def compare_performances(lesson, attempt, upload_folder, student_shruti):
         "comparison_data_filename": f"comparison/{data_filename}",
         "comparison_plot_filename": f"comparison/{plot_filename}",
         "swara_match_percentage": swara_match_percentage,
+        "octave_match_percentage": octave_match_percentage,
         "mean_pitch_deviation_cents": mean_deviation,
         "median_pitch_deviation_cents": median_deviation,
         "comparison_method": "DTW",

@@ -24,6 +24,14 @@ class DevelopmentConfig(Config):
     SQLALCHEMY_DATABASE_URI = os.environ.get('DEV_DATABASE_URL') or \
         'sqlite:///' + os.path.join(basedir, 'instance', 'carnatic_dev.sqlite')
 
+class TestingConfig(Config):
+    """Testing specific configuration with isolated in-memory database."""
+    TESTING = True
+    DEBUG = False
+    ENV = 'testing'
+    WTF_CSRF_ENABLED = False
+    SQLALCHEMY_DATABASE_URI = os.environ.get('TEST_DATABASE_URL') or 'sqlite:///:memory:'
+
 class ProductionConfig(Config):
     """Production specific configuration."""
     DEBUG = False
@@ -35,5 +43,6 @@ class ProductionConfig(Config):
 # Dictionary to map environment name to config class
 config_by_name = dict(
     development=DevelopmentConfig,
+    testing=TestingConfig,
     production=ProductionConfig
 )

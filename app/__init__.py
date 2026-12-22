@@ -24,9 +24,10 @@ def create_app(config_name='development'):
         pass
     
     # Initialize extensions
-    from app.extensions import db, login_manager
+    from app.extensions import db, login_manager, csrf
     db.init_app(app)
     login_manager.init_app(app)
+    csrf.init_app(app)
     
     @login_manager.user_loader
     def load_user(user_id):

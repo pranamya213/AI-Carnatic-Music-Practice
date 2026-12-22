@@ -15,6 +15,7 @@
                 
                 <div class="glass-card p-4 p-md-5 hover-lift">
                     <form method="POST" action="{{ url_for('auth.login') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <div class="mb-4">
                             <label for="email" class="form-label text-cream">Email Address</label>
                             <input type="email" class="form-control glass-input" id="email" name="email" required autofocus>

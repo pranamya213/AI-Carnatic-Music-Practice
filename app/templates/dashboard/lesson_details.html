@@ -148,6 +148,7 @@
                             <h4 class="text-gold mb-0">Pitch Analysis (Teacher View)</h4>
                             {% if lesson.pitch_analysis_status == 'Not analyzed' or lesson.pitch_analysis_status == 'Failed' %}
                                 <form action="{{ url_for('dashboard.analyze_pitch_route', lesson_id=lesson.id) }}" method="POST" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="btn btn-sm btn-outline-gold">Analyze Pitch</button>
                                 </form>
                             {% endif %}
@@ -221,6 +222,7 @@
                             <h4 class="text-gold mb-0">Swara Analysis (Teacher View)</h4>
                             {% if lesson.swara_analysis_status == 'Not analyzed' or lesson.swara_analysis_status == 'Failed' %}
                                 <form action="{{ url_for('dashboard.analyze_swaras_route', lesson_id=lesson.id) }}" method="POST" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="btn btn-sm btn-outline-gold">Analyze Swaras</button>
                                 </form>
                             {% endif %}
@@ -471,6 +473,60 @@
                                 </div>
                             </div>
 
+                            <!-- Backend-Confirmed Completed Practice Run Score Display (Phase 2B-2, Step 4D) -->
+                            <div id="practice-run-score-card" class="p-4 border border-gold rounded mb-4" style="display: none; background: linear-gradient(135deg, rgba(35, 20, 10, 0.95), rgba(15, 10, 5, 0.95)); box-shadow: 0 4px 15px rgba(218, 165, 32, 0.15);">
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <div class="d-flex align-items-center">
+                                        <span class="fs-4 me-2">🏆</span>
+                                        <div>
+                                            <h5 id="practice-score-title" class="text-gold fw-bold mb-0 fs-5">Practice Run Complete</h5>
+                                            <small id="practice-score-subtitle" class="text-muted-custom">Authoritative score evaluation</small>
+                                        </div>
+                                    </div>
+                                    <button type="button" id="dismiss-practice-score-btn" class="btn btn-sm btn-outline-secondary text-cream py-1 px-2" aria-label="Dismiss score card" title="Dismiss">
+                                        ✕ Dismiss
+                                    </button>
+                                </div>
+
+                                <div class="row g-3 text-center mb-3">
+                                    <!-- Overall Score (Prominent) -->
+                                    <div class="col-12 col-md-4">
+                                        <div class="p-3 border border-gold-muted rounded h-100 d-flex flex-column justify-content-center" style="background: rgba(218, 165, 32, 0.1);">
+                                            <span class="text-muted-custom small text-uppercase letter-spacing-1 d-block mb-1">Overall Run Score</span>
+                                            <span id="practice-score-overall" class="display-6 fw-bold text-gold">--</span>
+                                            <span class="text-muted-custom small">out of 100</span>
+                                        </div>
+                                    </div>
+
+                                    <!-- Swaras Completed -->
+                                    <div class="col-6 col-md-4">
+                                        <div class="p-3 border border-secondary rounded h-100 d-flex flex-column justify-content-center" style="background: rgba(0,0,0,0.25);">
+                                            <span class="text-muted-custom small d-block mb-1">Swaras Completed</span>
+                                            <span id="practice-score-swaras" class="fs-2 fw-bold text-cream">--</span>
+                                            <span class="text-muted-custom small">in sequence</span>
+                                        </div>
+                                    </div>
+
+                                    <!-- Quality / Deviation / Stability Stats -->
+                                    <div class="col-6 col-md-4">
+                                        <div class="p-3 border border-secondary rounded h-100 d-flex flex-column justify-content-center" style="background: rgba(0,0,0,0.25);">
+                                            <div id="practice-score-dev-container" class="mb-2">
+                                                <span class="text-muted-custom small d-block">Pitch Deviation</span>
+                                                <span id="practice-score-dev" class="fs-4 fw-bold text-cream">--</span>
+                                            </div>
+                                            <div id="practice-score-stab-container">
+                                                <span class="text-muted-custom small d-block">Stability Score</span>
+                                                <span id="practice-score-stab" class="fs-4 fw-bold text-success">--</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="text-center small text-muted-custom pt-2 border-top border-secondary">
+                                    <span>Click "Start Live Comparison" anytime to begin another practice run.</span>
+                                </div>
+                            </div>
+
                             <!-- End-of-Comparison Summary Panel (Initially Hidden) -->
                             <div id="live-comp-summary-panel" class="p-4 border border-gold-muted rounded mb-4" style="display: none; background: rgba(0,0,0,0.35);">
                                 <h5 class="text-gold mb-3 fs-6">Session Comparison Summary</h5>
@@ -503,10 +559,45 @@
                         </div>
                     </div>
 
+                    <!-- Past Practice Runs Section (Stage 2G-3B) -->
+                    <div class="mb-5" id="past-practice-runs-section">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h4 class="text-gold mb-0">🎵 Past Practice Runs</h4>
+                            <button id="refresh-practice-history-btn" class="btn btn-sm btn-outline-secondary text-cream py-1 px-3" title="Refresh practice run history">
+                                ↻ Refresh History
+                            </button>
+                        </div>
+                        <div class="p-4 border border-gold-muted rounded" style="background: rgba(0,0,0,0.25);">
+                            <!-- Loading State -->
+                            <div id="practice-history-loading" class="text-center py-4 text-muted-custom">
+                                <div class="spinner-border spinner-border-sm text-gold me-2" role="status"></div>
+                                Loading past practice runs...
+                            </div>
+
+                            <!-- Empty State -->
+                            <div id="practice-history-empty" class="text-center py-4 text-muted-custom" style="display: none;">
+                                <p class="mb-1 text-cream">No interactive practice runs recorded for this lesson yet.</p>
+                                <small>Use <strong>Start Live Comparison</strong> above to practice swaras and record your runs.</small>
+                            </div>
+
+                            <!-- Error State -->
+                            <div id="practice-history-error" class="alert alert-warning border-warning text-light small mb-0" style="display: none; background: rgba(80, 50, 10, 0.4);">
+                                <div class="d-flex align-items-center">
+                                    <span class="fs-5 me-2">⚠️</span>
+                                    <span id="practice-history-error-text">Failed to load practice history.</span>
+                                </div>
+                            </div>
+
+                            <!-- Accordion List of Runs -->
+                            <div id="practice-runs-accordion" class="accordion" style="display: none;"></div>
+                        </div>
+                    </div>
+
                     <div class="mb-5">
                         <h4 class="text-gold mb-3">🎤 Upload Practice Recording</h4>
                         <div class="p-4 border border-gold-muted rounded" style="background: rgba(0,0,0,0.2);">
                             <form action="{{ url_for('dashboard.upload_practice_recording', lesson_id=lesson.id) }}" method="POST" enctype="multipart/form-data" class="mb-4">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <div class="mb-3">
                                     <label for="practice_audio" class="form-label text-cream">Choose Audio File (WAV, MP3, M4A)</label>
                                     <input class="form-control bg-dark text-light border-secondary" type="file" id="practice_audio" name="practice_audio" accept=".wav,.mp3,.m4a" required>
@@ -581,6 +672,7 @@
                                                             {% endif %}
                                                             
                                                             <form action="{{ url_for('dashboard.compare_practice_attempt', lesson_id=lesson.id, attempt_id=attempt.id) }}" method="POST" class="mt-3">
+                                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                                                 <div class="input-group input-group-sm w-100">
                                                                     <span class="input-group-text bg-dark text-muted-custom border-secondary">Your Shruti</span>
                                                                     <input type="text" name="student_shruti" class="form-control bg-dark text-light border-secondary" placeholder="e.g. C, C#, D" value="{{ lesson.shruti }}" required>
@@ -591,6 +683,7 @@
                                                         {% elif attempt.comparison_status == 'Failed' %}
                                                             <p class="text-danger small mb-2">Previous comparison failed. Teacher reference swara analysis must be complete.</p>
                                                             <form action="{{ url_for('dashboard.compare_practice_attempt', lesson_id=lesson.id, attempt_id=attempt.id) }}" method="POST">
+                                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                                                 <div class="input-group input-group-sm w-100">
                                                                     <span class="input-group-text bg-dark text-muted-custom border-secondary">Your Shruti</span>
                                                                     <input type="text" name="student_shruti" class="form-control bg-dark text-light border-secondary" placeholder="e.g. C, C#, D" value="{{ lesson.shruti }}" required>
@@ -600,6 +693,7 @@
                                                         {% else %}
                                                             <p class="text-muted-custom small mb-2">Not compared yet. Run comparison to see pitch and swara differences.</p>
                                                             <form action="{{ url_for('dashboard.compare_practice_attempt', lesson_id=lesson.id, attempt_id=attempt.id) }}" method="POST">
+                                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                                                 <div class="input-group input-group-sm w-100">
                                                                     <span class="input-group-text bg-dark text-muted-custom border-secondary">Your Shruti</span>
                                                                     <input type="text" name="student_shruti" class="form-control bg-dark text-light border-secondary" placeholder="e.g. C, C#, D" value="{{ lesson.shruti }}" required>
@@ -608,8 +702,27 @@
                                                             </form>
                                                         {% endif %}
                                                     </div>
+
+                                                    <hr class="border-secondary my-3">
+
+                                                    <div class="d-flex justify-content-end">
+                                                        <form action="{{ url_for('dashboard.delete_practice_attempt', lesson_id=lesson.id, attempt_id=attempt.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to permanently delete this practice recording and its comparison data? This cannot be undone.');">
+                                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                            <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                                🗑️ Delete Recording
+                                                            </button>
+                                                        </form>
+                                                    </div>
                                                 {% else %}
-                                                    <p class="text-muted mb-0">Processing failed or is still pending.</p>
+                                                    <p class="text-muted mb-2">Processing failed or is still pending.</p>
+                                                    <div class="d-flex justify-content-end">
+                                                        <form action="{{ url_for('dashboard.delete_practice_attempt', lesson_id=lesson.id, attempt_id=attempt.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this recording?');">
+                                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                            <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                                🗑️ Delete Recording
+                                                            </button>
+                                                        </form>
+                                                    </div>
                                                 {% endif %}
                                             </div>
                                         </div>
@@ -809,6 +922,7 @@
         let candidatePitch = -1;
         let stableFramesCount = 0;
         let baseOctaveOffset = null;
+        let invalidPitchFramesCount = 0;
         
         const SWARA_LABELS = ['Sa', 'R1', 'R2', 'G2', 'G3', 'M1', 'M2', 'Pa', 'D1', 'D2', 'N2', 'N3'];
 
@@ -862,20 +976,30 @@
             
             if (pitch === -1 || confidence < MIN_AUTOCORRELATION_CONFIDENCE || pitch < MIN_PITCH_HZ || pitch > MAX_PITCH_HZ) {
                 // Signal is too weak, noisy, unperiodic, or out of range
-                pitchEl.innerHTML = '<span class="text-muted-custom fs-6">No clear pitch</span>';
-                msgEl.textContent = 'Listening...';
-                clearUnvoicedDebug();
-                
-                // Reset stability tracker
-                stableFramesCount = 0;
-                previousPitch = -1;
-                candidatePitch = -1;
+                if (previousPitch !== -1 && invalidPitchFramesCount === 0) {
+                    // One-frame hysteresis grace: do not immediately erase the locked pitch.
+                    // Preserve previousPitch for at most one consecutive animation frame.
+                    // Stale pitch is NOT treated as a valid singing frame (does not accumulate hold timer).
+                    invalidPitchFramesCount = 1;
+                } else {
+                    // Consecutive invalid frame or unvoiced: execute full invalid-pitch reset
+                    invalidPitchFramesCount = 0;
+                    pitchEl.innerHTML = '<span class="text-muted-custom fs-6">No clear pitch</span>';
+                    msgEl.textContent = 'Listening...';
+                    clearUnvoicedDebug();
 
-                if (isComparing) {
-                    processComparisonFrame(null, null, false);
+                    // Reset stability tracker
+                    stableFramesCount = 0;
+                    previousPitch = -1;
+                    candidatePitch = -1;
+
+                    if (isComparing) {
+                        processComparisonFrame(null, null, false);
+                    }
                 }
             } else {
                 // We have a candidate pitch
+                invalidPitchFramesCount = 0;
                 if (previousPitch === -1) {
                     // Start of a new note
                     if (candidatePitch === -1) {
@@ -1015,6 +1139,7 @@
                 previousPitch = -1;
                 candidatePitch = -1;
                 stableFramesCount = 0;
+                invalidPitchFramesCount = 0;
                 updatePitch();
                 return true;
             } catch (err) {
@@ -1066,6 +1191,7 @@
             pitchEl.textContent = '-- Hz';
 
             baseOctaveOffset = null;
+            invalidPitchFramesCount = 0;
             clearUnvoicedDebug();
         }
 
@@ -1082,8 +1208,25 @@
             });
         }
 
+        // Explicit microphone hardware cleanup on page reload, navigation, or close (Stage 2G-5)
+        window.addEventListener('beforeunload', function() {
+            try {
+                stopMicrophoneSession();
+            } catch (teardownErr) {
+                // Silently swallow any teardown error to avoid blocking navigation
+                console.warn('Microphone teardown on beforeunload encountered error:', teardownErr);
+            }
+        });
+
         // --- Live Teacher-Student Comparison: Engine & Handlers ---
+        function getCsrfToken() {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            return meta ? meta.getAttribute('content') : '';
+        }
+
         const liveCompEndpoint = "{{ url_for('dashboard.student_lesson_reference_swara_data', lesson_id=lesson.id) }}";
+        const practiceSessionCreateEndpoint = "{{ url_for('dashboard.create_practice_session', lesson_id=lesson.id) }}";
+        const practiceHistoryEndpoint = "{{ url_for('dashboard.get_practice_history', lesson_id=lesson.id) }}";
         const compBadge = document.getElementById('live-comp-status-badge');
         const compMsg = document.getElementById('live-comp-status-message');
         const compMetadataPanel = document.getElementById('live-comp-metadata-panel');
@@ -1108,6 +1251,81 @@
         const compSummaryDev = document.getElementById('live-comp-summary-dev');
         const compSummaryFeedback = document.getElementById('live-comp-summary-feedback');
 
+        // Practice Run Score Card Elements (Phase 2B-2, Step 4D)
+        const practiceScoreCard = document.getElementById('practice-run-score-card');
+        const practiceScoreTitle = document.getElementById('practice-score-title');
+        const practiceScoreSubtitle = document.getElementById('practice-score-subtitle');
+        const practiceScoreOverall = document.getElementById('practice-score-overall');
+        const practiceScoreSwaras = document.getElementById('practice-score-swaras');
+        const practiceScoreDev = document.getElementById('practice-score-dev');
+        const practiceScoreDevContainer = document.getElementById('practice-score-dev-container');
+        const practiceScoreStab = document.getElementById('practice-score-stab');
+        const practiceScoreStabContainer = document.getElementById('practice-score-stab-container');
+        const dismissPracticeScoreBtn = document.getElementById('dismiss-practice-score-btn');
+
+        if (dismissPracticeScoreBtn && practiceScoreCard) {
+            dismissPracticeScoreBtn.addEventListener('click', function() {
+                practiceScoreCard.style.display = 'none';
+            });
+        }
+
+        function displayCompletedRunScoreCard(runData) {
+            if (!practiceScoreCard || !runData) return;
+
+            // Run title and number
+            const runNum = runData.run_number || activePracticeRunNumber;
+            if (practiceScoreTitle) {
+                practiceScoreTitle.textContent = runNum ? `Practice Run #${runNum} Complete` : 'Practice Run Complete';
+            }
+            if (practiceScoreSubtitle) {
+                practiceScoreSubtitle.textContent = runData.is_complete ? 'Full swara sequence completed' : 'Run evaluated';
+            }
+
+            // Overall score
+            if (practiceScoreOverall) {
+                if (typeof runData.overall_score === 'number' && !isNaN(runData.overall_score)) {
+                    practiceScoreOverall.textContent = runData.overall_score.toFixed(1);
+                } else {
+                    practiceScoreOverall.textContent = '--';
+                }
+            }
+
+            // Swaras completed vs total expected
+            if (practiceScoreSwaras) {
+                const completed = runData.completed_swaras_count !== undefined && runData.completed_swaras_count !== null
+                    ? runData.completed_swaras_count
+                    : '--';
+                const total = runData.total_expected_swaras !== undefined && runData.total_expected_swaras !== null
+                    ? runData.total_expected_swaras
+                    : (parsedExpectedSwaras ? parsedExpectedSwaras.length : '--');
+                practiceScoreSwaras.textContent = `${completed} / ${total}`;
+            }
+
+            // Average pitch deviation (if available from backend)
+            if (practiceScoreDevContainer && practiceScoreDev) {
+                if (typeof runData.average_cents_deviation === 'number' && !isNaN(runData.average_cents_deviation)) {
+                    practiceScoreDev.textContent = `±${runData.average_cents_deviation.toFixed(1)}¢`;
+                    practiceScoreDevContainer.style.display = 'block';
+                } else {
+                    practiceScoreDevContainer.style.display = 'none';
+                }
+            }
+
+            // Average stability score (if available from backend)
+            if (practiceScoreStabContainer && practiceScoreStab) {
+                if (typeof runData.average_stability_score === 'number' && !isNaN(runData.average_stability_score)) {
+                    practiceScoreStab.textContent = `${runData.average_stability_score.toFixed(1)} / 100`;
+                    practiceScoreStabContainer.style.display = 'block';
+                } else {
+                    practiceScoreStabContainer.style.display = 'none';
+                }
+            }
+
+            // Hide summary panel if open, display score card
+            if (compSummaryPanel) compSummaryPanel.style.display = 'none';
+            practiceScoreCard.style.display = 'block';
+        }
+
         // Parse expected swara sequence from lesson
         function parseExpectedSwaraSequence(raw) {
             if (!raw || typeof raw !== 'string') return [];
@@ -1121,12 +1339,21 @@
 
         function getSwaraBaseFamily(swara) {
             if (!swara || typeof swara !== 'string') return '';
-            const clean = swara.trim().replace(/^~/, '').toUpperCase();
-            if (clean === 'SA' || clean === 'SA+' || clean === 'SA-' || clean === 'S' || clean === 'S+' || clean === 'S-') return 'Sa';
+            let clean = swara.trim().replace(/^~/, '');
+            if (clean.normalize) {
+                clean = clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            }
+            clean = clean.replace(/[ṠṡṢṣ]/g, 'S')
+                         .replace(/[ṖṗP̣p̣]/g, 'P')
+                         .replace(/[.'’′`^_+*-]/g, '')
+                         .toUpperCase();
+
+            if (clean.length === 0) return '';
+            if (clean.startsWith('S')) return 'Sa';
             if (clean.startsWith('R')) return 'Ri';
             if (clean.startsWith('G')) return 'Ga';
             if (clean.startsWith('M')) return 'Ma';
-            if (clean === 'PA' || clean === 'P') return 'Pa';
+            if (clean.startsWith('P')) return 'Pa';
             if (clean.startsWith('D')) return 'Da';
             if (clean.startsWith('N')) return 'Ni';
             return clean;
@@ -1182,6 +1409,134 @@
         let isComparing = false;
         let isGuidedModeActive = false;
 
+        // Backend Practice Session & Run Lifecycle Tracking (Phase 2B)
+        let activePracticeSessionId = null;
+        let activePracticeRunId = null;
+        let activePracticeRunNumber = 0;
+        let isLifecycleRequestInProgress = false;
+        let isAttemptSubmissionInProgress = false;
+        let isRunCompletionInProgress = false;
+        let completedPracticeRunIds = new Set();
+        let lastCompletedRunSummary = null;
+
+        // Current attempt buffer for live swara evaluation
+        let currentAttemptDeviations = [];
+        let currentAttemptStartMs = null;
+        let lastReportedWrongSwara = null;
+
+        function resetAttemptSampleBuffer() {
+            currentAttemptDeviations = [];
+            currentAttemptStartMs = null;
+            lastReportedWrongSwara = null;
+        }
+
+        async function submitPracticeRunCompletion(runId) {
+            if (!runId) {
+                console.warn('Cannot complete run: no runId provided.');
+                return { success: false, error: 'No active run' };
+            }
+            if (completedPracticeRunIds.has(runId)) {
+                console.warn(`Run ${runId} has already been completed, ignoring duplicate request.`);
+                return { success: false, error: 'Run already completed' };
+            }
+            if (isRunCompletionInProgress) {
+                console.warn('Run completion request already in progress.');
+                return { success: false, error: 'Completion in progress' };
+            }
+
+            isRunCompletionInProgress = true;
+            const endpoint = `/dashboard/student/practice-runs/${runId}/complete`;
+            const token = getCsrfToken();
+            if (!token) {
+                console.error('CSRF token missing; cannot complete practice run.');
+                isRunCompletionInProgress = false;
+                return { success: false, error: 'CSRF token missing. Please refresh the page.' };
+            }
+
+            try {
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRFToken': token
+                    }
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json().catch(() => ({}));
+                    const errMsg = errData.error || response.statusText || 'Failed to complete practice run';
+                    console.error('Error completing practice run:', errMsg);
+                    return { success: false, error: errMsg };
+                }
+
+                const data = await response.json();
+                completedPracticeRunIds.add(runId);
+                lastCompletedRunSummary = data.run || null;
+                return { success: true, data: data };
+            } catch (networkErr) {
+                console.error('Network error completing practice run:', networkErr);
+                return { success: false, error: networkErr.message };
+            } finally {
+                isRunCompletionInProgress = false;
+            }
+        }
+
+        async function submitSwaraAttemptTelemetry(swaraIndex, expectedSwara, detectedSwara, meanCents, centsStdDev, durationMs) {
+            if (!activePracticeRunId) {
+                console.warn('Cannot submit attempt: no activePracticeRunId.');
+                return null;
+            }
+            if (isAttemptSubmissionInProgress) {
+                console.warn('Attempt submission already in progress, queuing/ignoring duplicate frame.');
+                return null;
+            }
+
+            isAttemptSubmissionInProgress = true;
+            const endpoint = `/dashboard/student/practice-runs/${activePracticeRunId}/attempts`;
+            const token = getCsrfToken();
+            if (!token) {
+                console.error('CSRF token missing; cannot submit swara telemetry.');
+                isAttemptSubmissionInProgress = false;
+                return { success: false, error: 'CSRF token missing. Please refresh the page.' };
+            }
+
+            const payload = {
+                swara_index: swaraIndex,
+                expected_swara: expectedSwara,
+                detected_swara: detectedSwara,
+                mean_cents_deviation: Number(meanCents.toFixed(2)),
+                cents_std_dev: Number(centsStdDev.toFixed(2)),
+                duration_ms: Number(durationMs.toFixed(1))
+            };
+
+            try {
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRFToken': token
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json().catch(() => ({}));
+                    console.error('Failed to submit swara attempt:', errData.error || response.statusText);
+                    return { success: false, error: errData.error || 'Server error saving attempt' };
+                }
+
+                const data = await response.json();
+                return { success: true, data: data };
+            } catch (networkErr) {
+                console.error('Network error submitting swara attempt:', networkErr);
+                return { success: false, error: networkErr.message };
+            } finally {
+                isAttemptSubmissionInProgress = false;
+            }
+        }
+
         // Self-paced mode tracking (Phase 1)
         let selfPacedIndex = 0;
         let selfPacedDwellStartTime = null;
@@ -1195,6 +1550,7 @@
         const SELF_PACED_DROPOUT_GRACE_MS = 250; // Grace window (ms) to prevent brief unvoiced mic dropouts from resetting hold timer
         const SELF_PACED_MISMATCH_GRACE_MS = 150; // Grace window (ms) to tolerate brief voiced pitch wobbles without resetting hold timer
         const SELF_PACED_NEAR_COMPLETE_HOLD_MS = 550; // Near-complete hold tolerance (ms) allowing brief unvoiced dropout to complete note
+        const SELF_PACED_TRANSITION_GRACE_MS = 400; // Grace window (ms) immediately following note advancement
         let selfPacedStats = {
             matchedNotes: 0,
             totalNotes: 0,
@@ -1307,6 +1663,8 @@
 
             const dropoutGraceActive = Boolean(selfPacedLastMatchTime && (now - selfPacedLastMatchTime <= SELF_PACED_DROPOUT_GRACE_MS));
             const mismatchGraceActive = Boolean(selfPacedMismatchStartTime !== null && (now - selfPacedMismatchStartTime < SELF_PACED_MISMATCH_GRACE_MS));
+            const transitionGraceActive = Boolean(selfPacedAdvancementTime !== null && (now - selfPacedAdvancementTime < SELF_PACED_TRANSITION_GRACE_MS));
+            const previousCompleted = (selfPacedIndex > 0) ? parsedExpectedSwaras[selfPacedIndex - 1] : null;
             const currentHoldMs = Math.round(selfPacedValidHoldMs);
             const isNearCompleteHold = (selfPacedValidHoldMs >= SELF_PACED_NEAR_COMPLETE_HOLD_MS);
             const dropoutElapsed = selfPacedLastMatchTime !== null ? Math.round(now - selfPacedLastMatchTime) : 0;
@@ -1325,37 +1683,145 @@
             }
 
             function advanceSelfPacedTarget(action, reason, sampleDevCents = 0) {
-                selfPacedStats.matchedNotes++;
-                if (sampleDevCents !== null && !isNaN(sampleDevCents)) {
-                    selfPacedStats.sumDeviationCents += Math.abs(sampleDevCents);
-                    selfPacedStats.deviationSamples++;
-                }
-
                 logDiagnostic(action, reason, true);
 
+                // Compute telemetry metrics from sample buffer accumulated during hold
+                let meanDev = sampleDevCents;
+                let stdDev = 0;
+                let duration = Math.round(selfPacedValidHoldMs);
+
+                if (currentAttemptDeviations.length > 0) {
+                    const sum = currentAttemptDeviations.reduce((a, b) => a + b, 0);
+                    meanDev = sum / currentAttemptDeviations.length;
+                    const variance = currentAttemptDeviations.reduce((a, b) => a + Math.pow(b - meanDev, 2), 0) / currentAttemptDeviations.length;
+                    stdDev = Math.sqrt(variance);
+                }
+
+                // Minimum hold duration guard to satisfy progression requirement (nominally 600ms)
+                if (duration < SELF_PACED_HOLD_MS) {
+                    duration = SELF_PACED_HOLD_MS;
+                }
+
+                const attemptSwaraIndex = selfPacedIndex;
+                const attemptExpected = currentTarget;
+                const attemptDetected = studentSwara;
+
+                // Reset holding timers & buffers
                 selfPacedDwellStartTime = null;
                 selfPacedLastMatchTime = null;
                 selfPacedMismatchStartTime = null;
                 selfPacedAdvancementTime = now;
                 selfPacedValidHoldMs = 0;
-                selfPacedIndex++;
+                resetAttemptSampleBuffer();
 
-                if (selfPacedIndex >= parsedExpectedSwaras.length) {
-                    // Sequence completed!
-                    stopLiveComparisonSession();
-                    return;
-                }
+                // Submit swara attempt telemetry to backend evaluator
+                submitSwaraAttemptTelemetry(
+                    attemptSwaraIndex,
+                    attemptExpected,
+                    attemptDetected,
+                    meanDev,
+                    stdDev,
+                    duration
+                ).then(result => {
+                    if (!result || !result.success) {
+                        // Network or server error: do NOT silently advance
+                        console.error('Swara attempt submission failed or rejected by server:', result ? result.error : 'No response');
+                        if (compTuningStatus) compTuningStatus.textContent = 'Submission error - try note again';
+                        if (compPitchStatus) {
+                            compPitchStatus.className = 'badge bg-warning text-dark px-3 py-2';
+                            compPitchStatus.textContent = '● Retry Note';
+                        }
+                        if (compHudMessage) compHudMessage.textContent = 'Could not record attempt with server. Please sing this note again.';
+                        return;
+                    }
 
-                highlightExpectedSwara(selfPacedIndex);
-                const nextTarget = parsedExpectedSwaras[selfPacedIndex];
-                const nextIsRepeat = swarasMatch(nextTarget, currentTarget);
-                if (compTargetSwara) compTargetSwara.textContent = nextTarget;
-                if (compTargetSub) compTargetSub.textContent = `Note ${selfPacedIndex + 1} of ${parsedExpectedSwaras.length}${nextIsRepeat ? ' (Repeat)' : ''}`;
-                if (compHudMessage) {
-                    compHudMessage.textContent = nextIsRepeat
-                        ? `Great! Now sing ${nextTarget} again for Note ${selfPacedIndex + 1} of ${parsedExpectedSwaras.length}.`
-                        : `Well done! Now sing ${nextTarget}.`;
-                }
+                    const attemptRes = result.data.attempt;
+                    if (attemptRes && attemptRes.is_progression_valid) {
+                        // Backend confirmed progression validity!
+                        selfPacedStats.matchedNotes++;
+                        if (attemptRes.mean_cents_deviation !== null && !isNaN(attemptRes.mean_cents_deviation)) {
+                            selfPacedStats.sumDeviationCents += Math.abs(attemptRes.mean_cents_deviation);
+                            selfPacedStats.deviationSamples++;
+                        }
+
+                        // Advance target swara index
+                        selfPacedIndex++;
+
+                        if (selfPacedIndex >= parsedExpectedSwaras.length) {
+                            // Full sequence completed!
+                            // Authoritative completion request to backend
+                            const completedRunId = activePracticeRunId;
+                            stopLiveComparisonSession();
+
+                            if (completedRunId && !completedPracticeRunIds.has(completedRunId)) {
+                                if (compControlStatus) {
+                                    compControlStatus.textContent = 'Completing practice run and calculating score...';
+                                }
+                                submitPracticeRunCompletion(completedRunId).then(compRes => {
+                                    if (compRes && compRes.success) {
+                                        const runInfo = compRes.data.run;
+                                        const runNum = runInfo.run_number || activePracticeRunNumber;
+                                        if (compPitchStatus) {
+                                            compPitchStatus.className = 'badge bg-success px-3 py-2';
+                                            compPitchStatus.textContent = `● Run #${runNum} Complete`;
+                                        }
+                                        if (compControlStatus) {
+                                            compControlStatus.textContent = `Practice Run #${runNum} completed successfully!`;
+                                        }
+                                        if (compHudMessage) {
+                                            compHudMessage.textContent = `Practice Run #${runNum} complete! Click "Start Live Comparison" to begin another run.`;
+                                        }
+                                        // Display compact backend-confirmed score card
+                                        displayCompletedRunScoreCard(runInfo);
+                                        // Auto-refresh past practice runs list
+                                        if (typeof loadPracticeHistory === 'function') {
+                                            loadPracticeHistory();
+                                        }
+                                    } else {
+                                        console.error('Failed to confirm run completion with server:', compRes ? compRes.error : 'No response');
+                                        if (compControlStatus) {
+                                            compControlStatus.textContent = 'Note sequence completed, but server could not finalize run. You may retry or start a new run.';
+                                        }
+                                        if (compPitchStatus) {
+                                            compPitchStatus.className = 'badge bg-warning text-dark px-3 py-2';
+                                            compPitchStatus.textContent = '● Completion Pending';
+                                        }
+                                    }
+                                });
+                            }
+                            return;
+                        }
+
+                        highlightExpectedSwara(selfPacedIndex);
+                        const nextTarget = parsedExpectedSwaras[selfPacedIndex];
+                        const nextIsRepeat = swarasMatch(nextTarget, attemptExpected);
+                        if (compTargetSwara) compTargetSwara.textContent = nextTarget;
+                        if (compTargetSub) compTargetSub.textContent = `Note ${selfPacedIndex + 1} of ${parsedExpectedSwaras.length}${nextIsRepeat ? ' (Repeat)' : ''}`;
+                        if (compPitchStatus) {
+                            compPitchStatus.className = 'badge bg-success px-3 py-2';
+                            compPitchStatus.textContent = nextIsRepeat ? '● Ready for Repeat' : '● Matched!';
+                        }
+                        if (compTuningStatus) {
+                            compTuningStatus.textContent = nextIsRepeat
+                                ? `Sing ${nextTarget} again`
+                                : `Transitioning to ${nextTarget}`;
+                        }
+                        if (compHudMessage) {
+                            compHudMessage.textContent = nextIsRepeat
+                                ? `Great! Now sing ${nextTarget} again for Note ${selfPacedIndex + 1} of ${parsedExpectedSwaras.length}.`
+                                : `Well done! Now sing ${nextTarget}.`;
+                        }
+                    } else {
+                        // Attempt recorded by backend but progression NOT valid (e.g. pitch deviation or stability failed)
+                        console.warn('Attempt recorded but progression not granted by backend evaluator:', attemptRes);
+                        if (compPitchStatus) {
+                            compPitchStatus.className = 'badge bg-warning text-dark px-3 py-2';
+                            compPitchStatus.textContent = '● Retry Note';
+                        }
+                        if (compTuningStatus) compTuningStatus.textContent = `Needs improvement (${attemptRes.feedback_label || 'Retry'})`;
+                        if (compHudMessage) compHudMessage.textContent = `Steady your pitch on ${attemptExpected} and try again.`;
+                    }
+                });
             }
 
             if (!isStudentVoiced || !studentPitch || !studentSwaraObj) {
@@ -1409,100 +1875,174 @@
                 const wasInMismatch = (selfPacedMismatchStartTime !== null);
                 selfPacedMismatchStartTime = null;
 
-                if (selfPacedLastMatchTime === null) {
-                    // First matching frame of this streak
+                if (transitionGraceActive) {
+                    // During post-advancement transition grace (400ms), do not accumulate hold time toward the new note yet.
+                    // This guarantees that repeated swaras (e.g. Pa -> Pa) or immediate note entries
+                    // still require a fresh 600ms hold after the transition period.
                     selfPacedLastMatchTime = now;
-                    if (selfPacedDwellStartTime === null) {
-                        selfPacedDwellStartTime = now;
-                    }
-                } else {
-                    const delta = now - selfPacedLastMatchTime;
-                    // Only accumulate delta between consecutive active matching frames.
-                    // If returning from mismatch or dropout (> 80ms), do not accumulate the gap!
-                    if (!wasInMismatch && delta > 0 && delta <= 80) {
-                        selfPacedValidHoldMs += delta;
-                    }
-                    selfPacedLastMatchTime = now;
-                }
-
-                const updatedHoldMs = selfPacedValidHoldMs;
-                const progressPct = Math.min(100, Math.round((updatedHoldMs / SELF_PACED_HOLD_MS) * 100));
-
-                if (Math.abs(devCents) <= 35) {
                     if (compPitchStatus) {
-                        compPitchStatus.className = 'badge bg-success px-3 py-2';
-                        compPitchStatus.textContent = '● In Tune';
+                        compPitchStatus.className = 'badge bg-info text-dark px-3 py-2';
+                        compPitchStatus.textContent = isConsecutiveRepeat ? `● Re-sing ${currentTarget}` : '● Matched!';
                     }
-                    if (compTuningStatus) compTuningStatus.textContent = 'In Tune (Hold steady)';
-                } else if (devCents > 35) {
-                    if (compPitchStatus) {
-                        compPitchStatus.className = 'badge bg-warning text-dark px-3 py-2';
-                        compPitchStatus.textContent = `● Sharp (${signedCentsStr})`;
-                    }
-                    if (compTuningStatus) compTuningStatus.textContent = 'Slightly Sharp';
-                } else {
-                    if (compPitchStatus) {
-                        compPitchStatus.className = 'badge bg-warning text-dark px-3 py-2';
-                        compPitchStatus.textContent = `● Flat (${signedCentsStr})`;
-                    }
-                    if (compTuningStatus) compTuningStatus.textContent = 'Slightly Flat';
-                }
-
-                if (compHudMessage) {
-                    const repeatHint = isConsecutiveRepeat ? ` (Note ${selfPacedIndex + 1}/${parsedExpectedSwaras.length})` : '';
-                    compHudMessage.textContent = `Holding ${currentTarget}${repeatHint}: ${progressPct}% (hold for 0.6s to advance)`;
-                }
-
-                if (updatedHoldMs >= SELF_PACED_HOLD_MS) {
-                    // Valid match held steadily for full 600 ms!
-                    advanceSelfPacedTarget(
-                        'ADVANCED',
-                        `Steady 600ms hold completed for "${currentTarget}" (valid hold: ${Math.round(updatedHoldMs)}ms)`,
-                        devCents
-                    );
-                    return;
-                } else {
-                    logDiagnostic('HOLDING', `Holding in tune (${progressPct}%), ${Math.round(SELF_PACED_HOLD_MS - updatedHoldMs)}ms remaining to advance`, true);
-                }
-            } else {
-                // Voiced mismatch: sung swara does NOT match currentTarget
-
-                if (selfPacedMismatchStartTime === null) {
-                    selfPacedMismatchStartTime = now;
-                }
-                const mismatchDuration = now - selfPacedMismatchStartTime;
-
-                if (mismatchDuration < SELF_PACED_MISMATCH_GRACE_MS) {
-                    // Within 150ms mismatch grace period: preserve existing valid dwell time
-                    logDiagnostic('MISMATCH_GRACE', `Voiced mismatch within 150ms grace (${Math.round(mismatchDuration)}ms / ${SELF_PACED_MISMATCH_GRACE_MS}ms): expected "${currentTarget}", detected "${studentSwara}" (hold preserved at ${Math.round(selfPacedValidHoldMs)}ms)`, false);
-
-                    if (compPitchStatus) {
-                        compPitchStatus.className = 'badge bg-secondary px-3 py-2';
-                        compPitchStatus.textContent = '● Verifying...';
-                    }
-                    if (compTuningStatus) compTuningStatus.textContent = `Aligning ${currentTarget}...`;
-                    if (compHudMessage) compHudMessage.textContent = `Stabilize your pitch on ${currentTarget}.`;
-                } else {
-                    // Mismatch has persisted for >= 150ms: genuine wrong note
-                    logDiagnostic('REJECTED_MISMATCH', `Voiced mismatch persisted for ${Math.round(mismatchDuration)}ms >= ${SELF_PACED_MISMATCH_GRACE_MS}ms: expected "${currentTarget}", sang "${studentSwara}" (hold of ${Math.round(selfPacedValidHoldMs)}ms reset to 0ms)`, false);
-
-                    selfPacedValidHoldMs = 0;
-                    selfPacedDwellStartTime = null;
-                    selfPacedLastMatchTime = null;
-
                     if (compTuningStatus) {
-                        compTuningStatus.textContent = isConsecutiveRepeat
-                            ? `Expected ${currentTarget} (Repeat), sang ${studentSwara}`
-                            : `Expected ${currentTarget}, sang ${studentSwara}`;
-                    }
-                    if (compPitchStatus) {
-                        compPitchStatus.className = 'badge bg-danger px-3 py-2';
-                        compPitchStatus.textContent = '● Wrong Note';
+                        compTuningStatus.textContent = isConsecutiveRepeat ? `Sing ${currentTarget} again (Repeat)` : `Sing ${currentTarget} steadily`;
                     }
                     if (compHudMessage) {
                         compHudMessage.textContent = isConsecutiveRepeat
-                            ? `Note ${selfPacedIndex + 1} is a repeat of ${currentTarget}. Focus on singing ${currentTarget}.`
-                            : `Pitch off target. Focus on singing ${currentTarget}.`;
+                            ? `Note ${selfPacedIndex + 1} is a repeat. Re-sing ${currentTarget} steadily.`
+                            : `Singing ${currentTarget}. Hold steadily to advance.`;
+                    }
+                } else {
+                    if (selfPacedLastMatchTime === null) {
+                        // First matching frame of this streak
+                        selfPacedLastMatchTime = now;
+                        if (selfPacedDwellStartTime === null) {
+                            selfPacedDwellStartTime = now;
+                            resetAttemptSampleBuffer();
+                            currentAttemptStartMs = now;
+                        }
+                    } else {
+                        const delta = now - selfPacedLastMatchTime;
+                        // Accumulate delta between consecutive active matching frames.
+                        // For frame delays up to 80ms, accumulate delta.
+                        // For larger delays within dropout grace (e.g. GC or frame drop), cap addition at 50ms.
+                        if (!wasInMismatch && delta > 0) {
+                            if (delta <= 80) {
+                                selfPacedValidHoldMs += delta;
+                            } else if (delta <= SELF_PACED_DROPOUT_GRACE_MS) {
+                                selfPacedValidHoldMs += Math.min(delta, 50);
+                            }
+                        }
+                        selfPacedLastMatchTime = now;
+                    }
+
+                    // Collect pitch deviation sample for stability & accuracy calculation
+                    if (devCents !== null && !isNaN(devCents)) {
+                        currentAttemptDeviations.push(devCents);
+                    }
+
+                    const updatedHoldMs = selfPacedValidHoldMs;
+                    const progressPct = Math.min(100, Math.round((updatedHoldMs / SELF_PACED_HOLD_MS) * 100));
+
+                    if (Math.abs(devCents) <= 35) {
+                        if (compPitchStatus) {
+                            compPitchStatus.className = 'badge bg-success px-3 py-2';
+                            compPitchStatus.textContent = '● In Tune';
+                        }
+                        if (compTuningStatus) compTuningStatus.textContent = 'In Tune (Hold steady)';
+                    } else if (devCents > 35) {
+                        if (compPitchStatus) {
+                            compPitchStatus.className = 'badge bg-warning text-dark px-3 py-2';
+                            compPitchStatus.textContent = `● Sharp (${signedCentsStr})`;
+                        }
+                        if (compTuningStatus) compTuningStatus.textContent = 'Slightly Sharp';
+                    } else {
+                        if (compPitchStatus) {
+                            compPitchStatus.className = 'badge bg-warning text-dark px-3 py-2';
+                            compPitchStatus.textContent = `● Flat (${signedCentsStr})`;
+                        }
+                        if (compTuningStatus) compTuningStatus.textContent = 'Slightly Flat';
+                    }
+
+                    if (compHudMessage) {
+                        const repeatHint = isConsecutiveRepeat ? ` (Note ${selfPacedIndex + 1}/${parsedExpectedSwaras.length})` : '';
+                        compHudMessage.textContent = `Holding ${currentTarget}${repeatHint}: ${progressPct}% (hold for 0.6s to advance)`;
+                    }
+
+                    if (updatedHoldMs >= SELF_PACED_HOLD_MS) {
+                        // Valid match held steadily for full 600 ms!
+                        advanceSelfPacedTarget(
+                            'ADVANCED',
+                            `Steady 600ms hold completed for "${currentTarget}" (valid hold: ${Math.round(updatedHoldMs)}ms)`,
+                            devCents
+                        );
+                        return;
+                    } else {
+                        logDiagnostic('HOLDING', `Holding in tune (${progressPct}%), ${Math.round(SELF_PACED_HOLD_MS - updatedHoldMs)}ms remaining to advance`, true);
+                    }
+                }
+            } else {
+                // Voiced mismatch: sung swara does NOT match currentTarget
+                const isSingingPrevious = Boolean(previousCompleted !== null && swarasMatch(previousCompleted, studentSwara));
+
+                if (transitionGraceActive && isSingingPrevious) {
+                    // Student is sustaining the tail of the previous note right after advancement.
+                    // Do not flag as mismatch or wrong note during the 400ms transition grace window!
+                    selfPacedMismatchStartTime = null;
+                    if (compPitchStatus) {
+                        compPitchStatus.className = 'badge bg-info text-dark px-3 py-2';
+                        compPitchStatus.textContent = '● Transitioning';
+                    }
+                    if (compTuningStatus) {
+                        compTuningStatus.textContent = `Release ${previousCompleted} → sing ${currentTarget}`;
+                    }
+                    if (compHudMessage) {
+                        compHudMessage.textContent = `Well done on ${previousCompleted}! Now transition to ${currentTarget}.`;
+                    }
+                    logDiagnostic('TRANSITION_GRACE', `Transition grace active (${Math.round(now - selfPacedAdvancementTime)}ms / ${SELF_PACED_TRANSITION_GRACE_MS}ms): sustaining previous "${previousCompleted}", awaiting "${currentTarget}"`, false);
+                } else {
+                    if (selfPacedMismatchStartTime === null) {
+                        selfPacedMismatchStartTime = now;
+                    }
+                    const mismatchDuration = now - selfPacedMismatchStartTime;
+
+                    if (mismatchDuration < SELF_PACED_MISMATCH_GRACE_MS) {
+                        // Within 150ms mismatch grace period: preserve existing valid dwell time
+                        logDiagnostic('MISMATCH_GRACE', `Voiced mismatch within 150ms grace (${Math.round(mismatchDuration)}ms / ${SELF_PACED_MISMATCH_GRACE_MS}ms): expected "${currentTarget}", detected "${studentSwara}" (hold preserved at ${Math.round(selfPacedValidHoldMs)}ms)`, false);
+
+                        if (compPitchStatus) {
+                            compPitchStatus.className = 'badge bg-secondary px-3 py-2';
+                            compPitchStatus.textContent = '● Verifying...';
+                        }
+                        if (compTuningStatus) compTuningStatus.textContent = `Aligning ${currentTarget}...`;
+                        if (compHudMessage) compHudMessage.textContent = `Stabilize your pitch on ${currentTarget}.`;
+                    } else {
+                        // Mismatch has persisted for >= 150ms: genuine wrong note
+                        logDiagnostic('REJECTED_MISMATCH', `Voiced mismatch persisted for ${Math.round(mismatchDuration)}ms >= ${SELF_PACED_MISMATCH_GRACE_MS}ms: expected "${currentTarget}", sang "${studentSwara}" (hold of ${Math.round(selfPacedValidHoldMs)}ms reset to 0ms)`, false);
+
+                        // If not already submitted for this sustained mismatch streak, submit the failed attempt
+                        const hasCarnaticFamily = Boolean(getSwaraBaseFamily(studentSwara));
+                        if (hasCarnaticFamily && lastReportedWrongSwara !== studentSwara) {
+                            lastReportedWrongSwara = studentSwara;
+                            const attemptSwaraIdx = selfPacedIndex;
+                            const attemptExp = currentTarget;
+                            const attemptDet = studentSwara;
+                            const sampleDev = (devCents !== null && !isNaN(devCents)) ? devCents : 100.0;
+                            const misDuration = Math.max(Math.round(mismatchDuration), 150);
+
+                            submitSwaraAttemptTelemetry(
+                                attemptSwaraIdx,
+                                attemptExp,
+                                attemptDet,
+                                sampleDev,
+                                0.0,
+                                misDuration
+                            ).then(res => {
+                                if (res && res.success) {
+                                    console.log(`[Practice Attempt] Recorded failed attempt on swara ${attemptExp} (sung ${attemptDet}).`);
+                                }
+                            });
+                        }
+
+                        selfPacedValidHoldMs = 0;
+                        selfPacedDwellStartTime = null;
+                        selfPacedLastMatchTime = null;
+                        resetAttemptSampleBuffer();
+
+                        if (compTuningStatus) {
+                            compTuningStatus.textContent = isConsecutiveRepeat
+                                ? `Expected ${currentTarget} (Repeat), sang ${studentSwara}`
+                                : `Expected ${currentTarget}, sang ${studentSwara}`;
+                        }
+                        if (compPitchStatus) {
+                            compPitchStatus.className = 'badge bg-danger px-3 py-2';
+                            compPitchStatus.textContent = '● Wrong Note';
+                        }
+                        if (compHudMessage) {
+                            compHudMessage.textContent = isConsecutiveRepeat
+                                ? `Note ${selfPacedIndex + 1} is a repeat of ${currentTarget}. Focus on singing ${currentTarget}.`
+                                : `Pitch off target. Focus on singing ${currentTarget}.`;
+                        }
                     }
                 }
             }
@@ -1694,6 +2234,8 @@
             selfPacedMismatchStartTime = null;
             selfPacedAdvancementTime = null;
             selfPacedValidHoldMs = 0;
+            resetAttemptSampleBuffer();
+            isAttemptSubmissionInProgress = false;
             guidedMismatchStartTime = null;
             lastSelfPacedDiagState = '';
             clearExpectedSwaraHighlights();
@@ -1725,7 +2267,9 @@
                     feedback = '🎧 Keep practicing. Focus on matching each swara in order.';
                 }
 
-                if (compControlStatus) compControlStatus.textContent = 'Self-paced practice finished. Review your summary below.';
+                if (compControlStatus && !isRunCompletionInProgress) {
+                    compControlStatus.textContent = 'Self-paced practice finished. Review your summary below.';
+                }
             } else {
                 // Guided summary
                 const voicedTeacher = guidedStats.voicedTeacherFrames;
@@ -1757,11 +2301,11 @@
             if (compSummaryDev) compSummaryDev.textContent = avgDev.toFixed(0) + ' cents';
             if (compSummaryFeedback) compSummaryFeedback.textContent = feedback;
 
-            if (compPitchStatus) {
+            if (compPitchStatus && !isRunCompletionInProgress) {
                 compPitchStatus.className = 'badge bg-secondary px-3 py-2';
                 compPitchStatus.textContent = '● Completed';
             }
-            if (compHudMessage) {
+            if (compHudMessage && !isRunCompletionInProgress) {
                 compHudMessage.textContent = 'Session complete. Review your summary below or click "Start Live Comparison" to try again.';
             }
             if (compTargetSub) compTargetSub.textContent = 'Session ended';
@@ -1772,6 +2316,11 @@
 
         if (startCompBtn) {
             startCompBtn.addEventListener('click', async function() {
+                // Prevent duplicate API requests during rapid button clicks or active comparisons
+                if (isLifecycleRequestInProgress || isComparing) {
+                    return;
+                }
+
                 const isGuided = playRefAudioToggle && playRefAudioToggle.checked;
 
                 if (!isGuided) {
@@ -1795,8 +2344,84 @@
                     }
                 }
 
-                // Reset previous summary
+                // Reset previous summary & score card
                 if (compSummaryPanel) compSummaryPanel.style.display = 'none';
+                if (practiceScoreCard) practiceScoreCard.style.display = 'none';
+
+                // Guard lifecycle network requests
+                isLifecycleRequestInProgress = true;
+                if (compControlStatus) {
+                    compControlStatus.textContent = activePracticeSessionId ? 'Starting practice run...' : 'Initializing practice session...';
+                }
+
+                try {
+                    const token = getCsrfToken();
+                    if (!token) {
+                        throw new Error('CSRF security token unavailable. Please refresh the page.');
+                    }
+
+                    // Step 1: Create PracticeSession if one is not already active
+                    if (!activePracticeSessionId) {
+                        const sessionResp = await fetch(practiceSessionCreateEndpoint, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRFToken': token
+                            },
+                            body: JSON.stringify({
+                                session_mode: isGuided ? 'guided' : 'self_paced'
+                            })
+                        });
+
+                        if (!sessionResp.ok) {
+                            const errData = await sessionResp.json().catch(() => ({}));
+                            const errMsg = errData.error || 'Failed to start practice session.';
+                            throw new Error(errMsg);
+                        }
+
+                        const sessionData = await sessionResp.json();
+                        if (!sessionData || !sessionData.session || !sessionData.session.id) {
+                            throw new Error('Invalid practice session response from server.');
+                        }
+                        activePracticeSessionId = sessionData.session.id;
+                    }
+
+                    // Step 2: Create a new PracticeRun under the active session
+                    const runCreateEndpoint = `/dashboard/student/practice-sessions/${activePracticeSessionId}/runs`;
+                    const runResp = await fetch(runCreateEndpoint, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRFToken': token
+                        }
+                    });
+
+                    if (!runResp.ok) {
+                        const errData = await runResp.json().catch(() => ({}));
+                        const errMsg = errData.error || 'Failed to initialize practice run.';
+                        throw new Error(errMsg);
+                    }
+
+                    const runData = await runResp.json();
+                    if (!runData || !runData.run || !runData.run.id) {
+                        throw new Error('Invalid practice run response from server.');
+                    }
+                    activePracticeRunId = runData.run.id;
+                    activePracticeRunNumber = runData.run.run_number || (activePracticeRunNumber + 1);
+
+                } catch (lifecycleErr) {
+                    isLifecycleRequestInProgress = false;
+                    console.error('Practice lifecycle error:', lifecycleErr);
+                    if (compControlStatus) {
+                        compControlStatus.textContent = 'Practice error: ' + lifecycleErr.message;
+                    }
+                    alert('Could not start practice session: ' + lifecycleErr.message);
+                    return;
+                } finally {
+                    isLifecycleRequestInProgress = false;
+                }
 
                 // Start shared microphone session if not already running
                 const micReady = await startMicrophoneSession();
@@ -1818,6 +2443,8 @@
                     selfPacedValidHoldMs = 0;
                     lastSelfPacedDiagLogTime = 0;
                     lastSelfPacedDiagState = '';
+                    resetAttemptSampleBuffer();
+                    isAttemptSubmissionInProgress = false;
                     selfPacedStats = {
                         matchedNotes: 0,
                         totalNotes: parsedExpectedSwaras.length,
@@ -1830,13 +2457,14 @@
                     }
 
                     highlightExpectedSwara(0);
-                    if (compControlStatus) compControlStatus.textContent = 'Self-paced practice active. Sing each swara in order at your own tempo!';
+                    const runLabel = activePracticeRunNumber > 1 ? ` (Run #${activePracticeRunNumber})` : '';
+                    if (compControlStatus) compControlStatus.textContent = `Self-paced practice active${runLabel}. Sing each swara in order at your own tempo!`;
                     if (compPitchStatus) {
                         compPitchStatus.className = 'badge bg-primary px-3 py-2';
-                        compPitchStatus.textContent = '● Self-Paced';
+                        compPitchStatus.textContent = activePracticeRunNumber > 1 ? `● Run #${activePracticeRunNumber}` : '● Self-Paced';
                     }
                     if (compTargetSwara) compTargetSwara.textContent = parsedExpectedSwaras[0];
-                    if (compTargetSub) compTargetSub.textContent = `Note 1 of ${parsedExpectedSwaras.length}`;
+                    if (compTargetSub) compTargetSub.textContent = `Note 1 of ${parsedExpectedSwaras.length}${runLabel}`;
                     if (compHudMessage) {
                         compHudMessage.textContent = `Sing ${parsedExpectedSwaras[0]} steadily to begin.`;
                     }
@@ -1851,10 +2479,11 @@
                     };
                     guidedMismatchStartTime = null;
 
-                    if (compControlStatus) compControlStatus.textContent = 'Guided comparison in progress... Sing along with the recording!';
+                    const runLabel = activePracticeRunNumber > 1 ? ` (Run #${activePracticeRunNumber})` : '';
+                    if (compControlStatus) compControlStatus.textContent = `Guided comparison in progress${runLabel}... Sing along with the recording!`;
                     if (compPitchStatus) {
                         compPitchStatus.className = 'badge bg-primary px-3 py-2';
-                        compPitchStatus.textContent = '● Guided';
+                        compPitchStatus.textContent = activePracticeRunNumber > 1 ? `● Run #${activePracticeRunNumber}` : '● Guided';
                     }
                     if (compHudMessage) {
                         compHudMessage.textContent = 'Audio playing. Listen and sing each swara steadily.';
@@ -1997,6 +2626,513 @@
         }
 
         loadTeacherReferenceData();
+
+        // --- Past Practice Runs History (Stage 2G-3B) ---
+        const historyLoadingEl = document.getElementById('practice-history-loading');
+        const historyEmptyEl = document.getElementById('practice-history-empty');
+        const historyErrorEl = document.getElementById('practice-history-error');
+        const historyErrorTextEl = document.getElementById('practice-history-error-text');
+        const historyAccordionEl = document.getElementById('practice-runs-accordion');
+        const refreshHistoryBtn = document.getElementById('refresh-practice-history-btn');
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function formatDateTime(dtStr) {
+            if (!dtStr) return '--';
+            try {
+                const dt = new Date(dtStr);
+                if (isNaN(dt.getTime())) return dtStr;
+                return dt.toLocaleString(undefined, {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+            } catch (e) {
+                return dtStr;
+            }
+        }
+
+        function renderFeedbackBadge(feedbackLabel) {
+            const label = (feedbackLabel || '').toLowerCase();
+            if (label === 'in_tune' || label === 'excellent') {
+                return '<span class="badge bg-success">In Tune</span>';
+            } else if (label === 'sharp') {
+                return '<span class="badge bg-warning text-dark">Sharp</span>';
+            } else if (label === 'flat') {
+                return '<span class="badge bg-warning text-dark">Flat</span>';
+            } else if (label === 'unstable') {
+                return '<span class="badge bg-secondary">Unstable</span>';
+            } else if (label === 'wrong_swara') {
+                return '<span class="badge bg-danger">Wrong Swara</span>';
+            } else {
+                return `<span class="badge bg-secondary">${escapeHtml(feedbackLabel || 'Recorded')}</span>`;
+            }
+        }
+
+        function isAttemptProgressionValid(att) {
+            if (!att) return false;
+            const hasScore = att.accuracy_score !== null && att.accuracy_score > 0 &&
+                             att.stability_score !== null && att.stability_score > 0;
+            const notBlocked = att.feedback_label !== 'wrong_note' && att.feedback_label !== 'incomplete_hold';
+            const durOk = (att.duration_ms || 0) >= 550.0;
+            const devOk = Math.abs(att.mean_cents_deviation !== null && att.mean_cents_deviation !== undefined ? att.mean_cents_deviation : 999.0) < 50.0;
+            const stabOk = (att.cents_std_dev !== null && att.cents_std_dev !== undefined ? att.cents_std_dev : 999.0) <= 35.0;
+            return hasScore && notBlocked && durOk && devOk && stabOk;
+        }
+
+        async function loadPracticeHistory() {
+            if (!practiceHistoryEndpoint || !historyAccordionEl) return;
+
+            // Show loading state
+            if (historyLoadingEl) historyLoadingEl.style.display = 'block';
+            if (historyEmptyEl) historyEmptyEl.style.display = 'none';
+            if (historyErrorEl) historyErrorEl.style.display = 'none';
+            if (historyAccordionEl) historyAccordionEl.style.display = 'none';
+
+            try {
+                const response = await fetch(practiceHistoryEndpoint, {
+                    headers: { 'Accept': 'application/json' }
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Server returned HTTP ${response.status}`);
+                }
+
+                const data = await response.json();
+                if (data.status !== 'success') {
+                    throw new Error(data.message || 'Unable to retrieve practice history');
+                }
+
+                // Extract all runs across sessions and sort descending by run date/id
+                const allRuns = [];
+                const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+                sessions.forEach(sess => {
+                    const runs = Array.isArray(sess.runs) ? sess.runs : [];
+                    runs.forEach(r => {
+                        allRuns.push({
+                            ...r,
+                            sessionId: sess.id,
+                            sessionMode: sess.session_mode
+                        });
+                    });
+                });
+
+                // Sort newest first: by created_at or id descending
+                allRuns.sort((a, b) => {
+                    const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+                    const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+                    if (timeB !== timeA) return timeB - timeA;
+                    return (b.id || 0) - (a.id || 0);
+                });
+
+                if (historyLoadingEl) historyLoadingEl.style.display = 'none';
+
+                if (allRuns.length === 0) {
+                    if (historyEmptyEl) historyEmptyEl.style.display = 'block';
+                    return;
+                }
+
+                // Render runs accordion
+                historyAccordionEl.innerHTML = '';
+                allRuns.forEach((run, idx) => {
+                    const isCompleted = run.overall_score !== null && run.overall_score !== undefined;
+                    const runNumber = run.run_number || (allRuns.length - idx);
+                    const formattedDate = formatDateTime(run.created_at);
+                    const totalExpected = run.total_expected_swaras || (parsedExpectedSwaras ? parsedExpectedSwaras.length : 0);
+                    const completedSwaras = run.completed_swaras_count || 0;
+                    const avgDev = (run.average_cents_deviation !== null && run.average_cents_deviation !== undefined)
+                        ? `±${Number(run.average_cents_deviation).toFixed(1)}¢`
+                        : '--';
+                    const avgStability = (run.average_stability_score !== null && run.average_stability_score !== undefined)
+                        ? `${Number(run.average_stability_score).toFixed(1)} / 100`
+                        : '--';
+
+                    let scoreBadge = '';
+                    if (isCompleted) {
+                        const scoreVal = Number(run.overall_score).toFixed(1);
+                        scoreBadge = `<span class="badge bg-success ms-2">Completed: ${scoreVal}%</span>`;
+                    } else {
+                        scoreBadge = `<span class="badge bg-warning text-dark ms-2">Incomplete (${completedSwaras}/${totalExpected} swaras)</span>`;
+                    }
+
+                    const collapseId = `collapse-practice-run-${run.id || idx}`;
+                    const headingId = `heading-practice-run-${run.id || idx}`;
+
+                    // --- 1. Visual Practice Summary Cards (Stage 2G-3C Section 2) ---
+                    const scoreDisplay = isCompleted ? `${Number(run.overall_score).toFixed(1)}%` : 'Incomplete';
+                    const visualSummaryHtml = `
+                        <div class="row g-2 mb-3">
+                            <div class="col-6 col-md-4 col-lg-2">
+                                <div class="p-2 rounded border border-secondary text-center" style="background: rgba(0,0,0,0.35);">
+                                    <span class="text-muted-custom d-block" style="font-size: 0.75rem;">Status</span>
+                                    <strong class="${isCompleted ? 'text-success' : 'text-warning'} small">${isCompleted ? 'Completed' : 'Incomplete'}</strong>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-4 col-lg-2">
+                                <div class="p-2 rounded border border-secondary text-center" style="background: rgba(0,0,0,0.35);">
+                                    <span class="text-muted-custom d-block" style="font-size: 0.75rem;">Overall Score</span>
+                                    <strong class="${isCompleted ? 'text-gold' : 'text-muted-custom'} small">${scoreDisplay}</strong>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-4 col-lg-2">
+                                <div class="p-2 rounded border border-secondary text-center" style="background: rgba(0,0,0,0.35);">
+                                    <span class="text-muted-custom d-block" style="font-size: 0.75rem;">Swaras Done</span>
+                                    <strong class="text-cream small">${completedSwaras} / ${totalExpected}</strong>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-4 col-lg-3">
+                                <div class="p-2 rounded border border-secondary text-center" style="background: rgba(0,0,0,0.35);">
+                                    <span class="text-muted-custom d-block" style="font-size: 0.75rem;">Avg Deviation</span>
+                                    <strong class="text-cream small">${avgDev}</strong>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-4 col-lg-3">
+                                <div class="p-2 rounded border border-secondary text-center" style="background: rgba(0,0,0,0.35);">
+                                    <span class="text-muted-custom d-block" style="font-size: 0.75rem;">Avg Stability</span>
+                                    <strong class="text-cream small">${avgStability}</strong>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+
+                    // Group attempts by swara_index
+                    const attempts = Array.isArray(run.attempts) ? run.attempts : [];
+                    const attemptsByIndex = {};
+                    attempts.forEach(att => {
+                        if (!attemptsByIndex[att.swara_index]) {
+                            attemptsByIndex[att.swara_index] = [];
+                        }
+                        attemptsByIndex[att.swara_index].push(att);
+                    });
+
+                    // --- 2. Swara Performance Map (Stage 2G-3C Section 3) ---
+                    // Determine sequence array: prefer parsedExpectedSwaras, or derive from expected_swara in attempts or totalExpected
+                    let seqLength = totalExpected;
+                    if (parsedExpectedSwaras && parsedExpectedSwaras.length > 0) {
+                        seqLength = parsedExpectedSwaras.length;
+                    }
+
+                    const swaraCards = [];
+                    const swarasNeedingPractice = [];
+                    const notAttemptedSwaras = [];
+                    const repeatSwaras = [];
+
+                    for (let sIdx = 0; sIdx < seqLength; sIdx++) {
+                        const expectedName = (parsedExpectedSwaras && parsedExpectedSwaras[sIdx])
+                            ? parsedExpectedSwaras[sIdx]
+                            : ((attemptsByIndex[sIdx] && attemptsByIndex[sIdx][0]) ? attemptsByIndex[sIdx][0].expected_swara : `Note ${sIdx + 1}`);
+
+                        const posAttempts = attemptsByIndex[sIdx] || [];
+                        let cardColorClass = 'border-secondary text-muted-custom';
+                        let cardBgStyle = 'background: rgba(50,50,50,0.25);';
+                        let statusText = 'Not Attempted';
+                        let badgeClass = 'bg-secondary';
+
+                        if (posAttempts.length === 0) {
+                            notAttemptedSwaras.push(expectedName);
+                        } else {
+                            // Check if any attempt for this index was progression valid
+                            const hasValid = posAttempts.some(a => isAttemptProgressionValid(a));
+                            if (hasValid) {
+                                cardColorClass = 'border-success text-success';
+                                cardBgStyle = 'background: rgba(25, 135, 84, 0.15);';
+                                statusText = 'Completed';
+                                badgeClass = 'bg-success';
+                            } else {
+                                cardColorClass = 'border-warning text-warning';
+                                cardBgStyle = 'background: rgba(255, 193, 7, 0.15);';
+                                statusText = 'Needs Practice';
+                                badgeClass = 'bg-warning text-dark';
+                                swarasNeedingPractice.push(expectedName);
+                            }
+
+                            if (posAttempts.length > 1) {
+                                repeatSwaras.push({ name: expectedName, count: posAttempts.length });
+                            }
+                        }
+
+                        swaraCards.push(`
+                            <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+                                <div class="p-2 rounded border text-center ${cardColorClass}" style="${cardBgStyle}">
+                                    <div class="fw-bold" style="font-size: 1.1rem;">${escapeHtml(expectedName)}</div>
+                                    <div class="small" style="font-size: 0.72rem;">Position ${sIdx + 1}</div>
+                                    <span class="badge ${badgeClass} mt-1" style="font-size: 0.68rem;">${statusText}</span>
+                                    <div class="text-muted-custom mt-1" style="font-size: 0.68rem;">${posAttempts.length} ${posAttempts.length === 1 ? 'attempt' : 'attempts'}</div>
+                                </div>
+                            </div>
+                        `);
+                    }
+
+                    const performanceMapHtml = `
+                        <div class="mb-3 p-3 rounded border border-secondary" style="background: rgba(0,0,0,0.25);">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap">
+                                <h6 class="text-gold mb-1 small fw-semibold">🗺️ Swara Performance Sequence</h6>
+                                <div class="small text-muted-custom" style="font-size: 0.75rem;">
+                                    <span class="badge bg-success me-1">●</span> Completed
+                                    <span class="badge bg-warning text-dark ms-2 me-1">●</span> Needs Practice
+                                    <span class="badge bg-secondary ms-2 me-1">●</span> Not Attempted
+                                </div>
+                            </div>
+                            <div class="row g-2">
+                                ${swaraCards.join('')}
+                            </div>
+                        </div>
+                    `;
+
+                    // --- 3. Mistake / Difficulty Breakdown Visualization (Stage 2G-3C Section 4) ---
+                    let breakdownHtml = '';
+                    if (attempts.length === 0) {
+                        breakdownHtml = `
+                            <div class="mb-3 p-3 rounded border border-secondary text-center text-muted-custom small" style="background: rgba(0,0,0,0.25);">
+                                No attempt telemetry recorded to analyze difficulty patterns.
+                            </div>
+                        `;
+                    } else {
+                        let wrongSwaraCount = 0;
+                        let pitchDifficultyCount = 0;
+                        let stabilityDifficultyCount = 0;
+                        let successfulProgressionCount = 0;
+
+                        attempts.forEach(att => {
+                            if (isAttemptProgressionValid(att)) {
+                                successfulProgressionCount++;
+                            } else if (att.feedback_label === 'wrong_note') {
+                                wrongSwaraCount++;
+                            } else if (att.feedback_label === 'sharp' || att.feedback_label === 'flat') {
+                                pitchDifficultyCount++;
+                            } else if (att.feedback_label === 'unstable') {
+                                stabilityDifficultyCount++;
+                            } else if (att.feedback_label === 'incomplete_hold') {
+                                stabilityDifficultyCount++;
+                            } else {
+                                // Fallback based on evaluator metrics
+                                if (att.accuracy_score === 0 || (att.detected_swara && att.expected_swara && !swarasMatch(att.expected_swara, att.detected_swara))) {
+                                    wrongSwaraCount++;
+                                } else if (Math.abs(att.mean_cents_deviation || 0) >= 50) {
+                                    pitchDifficultyCount++;
+                                } else {
+                                    stabilityDifficultyCount++;
+                                }
+                            }
+                        });
+
+                        const totalAttemptsRecorded = attempts.length;
+                        const pctSuccess = totalAttemptsRecorded > 0 ? ((successfulProgressionCount / totalAttemptsRecorded) * 100).toFixed(0) : 0;
+                        const pctWrong = totalAttemptsRecorded > 0 ? ((wrongSwaraCount / totalAttemptsRecorded) * 100).toFixed(0) : 0;
+                        const pctPitch = totalAttemptsRecorded > 0 ? ((pitchDifficultyCount / totalAttemptsRecorded) * 100).toFixed(0) : 0;
+                        const pctStability = totalAttemptsRecorded > 0 ? ((stabilityDifficultyCount / totalAttemptsRecorded) * 100).toFixed(0) : 0;
+
+                        breakdownHtml = `
+                            <div class="mb-3 p-3 rounded border border-secondary" style="background: rgba(0,0,0,0.25);">
+                                <h6 class="text-gold mb-2 small fw-semibold">📊 Recorded Attempt Breakdown (${totalAttemptsRecorded} total attempts)</h6>
+                                <div class="small text-cream">
+                                    <div class="mb-2">
+                                        <div class="d-flex justify-content-between mb-1" style="font-size: 0.78rem;">
+                                            <span><span class="text-success">●</span> Successful Progressions</span>
+                                            <span class="text-muted-custom">${successfulProgressionCount} (${pctSuccess}%)</span>
+                                        </div>
+                                        <div class="progress" style="height: 7px; background: rgba(255,255,255,0.08);">
+                                            <div class="progress-bar bg-success" role="progressbar" style="width: ${pctSuccess}%" aria-valuenow="${pctSuccess}" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="mb-2">
+                                        <div class="d-flex justify-content-between mb-1" style="font-size: 0.78rem;">
+                                            <span><span class="text-danger">●</span> Wrong Swara Notes</span>
+                                            <span class="text-muted-custom">${wrongSwaraCount} (${pctWrong}%)</span>
+                                        </div>
+                                        <div class="progress" style="height: 7px; background: rgba(255,255,255,0.08);">
+                                            <div class="progress-bar bg-danger" role="progressbar" style="width: ${pctWrong}%" aria-valuenow="${pctWrong}" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="mb-2">
+                                        <div class="d-flex justify-content-between mb-1" style="font-size: 0.78rem;">
+                                            <span><span class="text-warning">●</span> Pitch Deviation / Tuning (Sharp/Flat)</span>
+                                            <span class="text-muted-custom">${pitchDifficultyCount} (${pctPitch}%)</span>
+                                        </div>
+                                        <div class="progress" style="height: 7px; background: rgba(255,255,255,0.08);">
+                                            <div class="progress-bar bg-warning" role="progressbar" style="width: ${pctPitch}%" aria-valuenow="${pctPitch}" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="mb-1">
+                                        <div class="d-flex justify-content-between mb-1" style="font-size: 0.78rem;">
+                                            <span><span class="text-info">●</span> Note Stability / Incomplete Hold</span>
+                                            <span class="text-muted-custom">${stabilityDifficultyCount} (${pctStability}%)</span>
+                                        </div>
+                                        <div class="progress" style="height: 7px; background: rgba(255,255,255,0.08);">
+                                            <div class="progress-bar bg-info" role="progressbar" style="width: ${pctStability}%" aria-valuenow="${pctStability}" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    // --- 4. Focus for Your Next Practice (Stage 2G-3C Section 5) ---
+                    const focusItems = [];
+                    if (isCompleted) {
+                        focusItems.push('🌟 <strong>Great job!</strong> You completed the full sequence. In your next practice, focus on holding steady tone to maximize your stability score.');
+                    } else if (notAttemptedSwaras.length > 0) {
+                        const nextTarget = notAttemptedSwaras[0];
+                        focusItems.push(`🎯 <strong>Continue sequence:</strong> You left off before <strong>${escapeHtml(nextTarget)}</strong>. Aim to sing through all ${seqLength} swaras in your next session.`);
+                    }
+
+                    if (swarasNeedingPractice.length > 0) {
+                        const uniqueNeeding = Array.from(new Set(swarasNeedingPractice));
+                        focusItems.push(`🎵 <strong>Refine pitch:</strong> Swara <strong>${escapeHtml(uniqueNeeding.slice(0, 3).join(', '))}</strong> needed repeat adjustments. Listen closely to the reference pitch before singing.`);
+                    }
+
+                    if (repeatSwaras.length > 0) {
+                        // Find swara with highest attempt count
+                        repeatSwaras.sort((a, b) => b.count - a.count);
+                        const topRepeat = repeatSwaras[0];
+                        if (topRepeat.count >= 2) {
+                            focusItems.push(`🔁 <strong>Practice transition:</strong> <strong>${escapeHtml(topRepeat.name)}</strong> took ${topRepeat.count} attempts. Focus on hitting this note cleanly on your first breath.`);
+                        }
+                    }
+
+                    if (focusItems.length === 0) {
+                        focusItems.push('🎧 <strong>Keep practicing:</strong> Sing along with the reference audio to build consistent shruti alignment.');
+                    }
+
+                    const focusSummaryHtml = `
+                        <div class="mb-3 p-3 rounded border border-gold-muted" style="background: rgba(212, 175, 55, 0.08);">
+                            <h6 class="text-gold mb-2 small fw-semibold">🎯 Focus for Your Next Practice</h6>
+                            <ul class="mb-0 ps-3 small text-cream">
+                                ${focusItems.map(item => `<li class="mb-1">${item}</li>`).join('')}
+                            </ul>
+                        </div>
+                    `;
+
+                    // --- 5. Attempts Table (Preserved per Section 6) ---
+                    let attemptsHtml = '';
+                    if (attempts.length === 0) {
+                        attemptsHtml = `
+                            <div class="text-muted-custom py-2 text-center small">
+                                No detailed swara attempts recorded for this run.
+                            </div>
+                        `;
+                    } else {
+                        // Sort attempts ascending by swara_index, attempt_number
+                        const sortedAttempts = [...attempts].sort((a, b) => {
+                            if (a.swara_index !== b.swara_index) return a.swara_index - b.swara_index;
+                            return (a.attempt_number || 0) - (b.attempt_number || 0);
+                        });
+
+                        const rows = sortedAttempts.map(att => {
+                            const devStr = (att.mean_cents_deviation !== null && att.mean_cents_deviation !== undefined)
+                                ? (att.mean_cents_deviation >= 0 ? '+' : '') + Number(att.mean_cents_deviation).toFixed(1) + '¢'
+                                : '--';
+                            const stabStr = (att.stability_score !== null && att.stability_score !== undefined)
+                                ? Number(att.stability_score).toFixed(1)
+                                : '--';
+                            const compScoreStr = (att.composite_score !== null && att.composite_score !== undefined)
+                                ? Number(att.composite_score).toFixed(1)
+                                : '--';
+
+                            return `
+                                <tr>
+                                    <td class="text-cream py-1 px-2">${att.swara_index + 1}</td>
+                                    <td class="text-gold py-1 px-2 fw-semibold">${escapeHtml(att.expected_swara)}</td>
+                                    <td class="text-cream py-1 px-2">${escapeHtml(att.detected_swara || '--')}</td>
+                                    <td class="text-cream py-1 px-2">#${att.attempt_number || 1}</td>
+                                    <td class="text-cream py-1 px-2">${devStr}</td>
+                                    <td class="text-cream py-1 px-2">${stabStr}</td>
+                                    <td class="text-cream py-1 px-2">${compScoreStr}</td>
+                                    <td class="py-1 px-2">${renderFeedbackBadge(att.feedback_label)}</td>
+                                </tr>
+                            `;
+                        }).join('');
+
+                        attemptsHtml = `
+                            <div class="table-responsive mt-3">
+                                <table class="table table-dark table-sm table-bordered border-secondary mb-0 small" style="background: rgba(0,0,0,0.3);">
+                                    <thead>
+                                        <tr class="text-gold">
+                                            <th class="py-1 px-2">#</th>
+                                            <th class="py-1 px-2">Target</th>
+                                            <th class="py-1 px-2">Sang</th>
+                                            <th class="py-1 px-2">Attempt</th>
+                                            <th class="py-1 px-2">Deviation</th>
+                                            <th class="py-1 px-2">Stability</th>
+                                            <th class="py-1 px-2">Score</th>
+                                            <th class="py-1 px-2">Outcome</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${rows}
+                                    </tbody>
+                                </table>
+                            </div>
+                        `;
+                    }
+
+                    const itemHtml = `
+                        <div class="accordion-item bg-dark border-secondary mb-2">
+                            <h2 class="accordion-header" id="${headingId}">
+                                <button class="accordion-button collapsed bg-dark text-cream border-secondary d-flex justify-content-between align-items-center" type="button" data-bs-toggle="collapse" data-bs-target="#${collapseId}" aria-expanded="false" aria-controls="${collapseId}">
+                                    <div class="d-flex align-items-center flex-wrap">
+                                        <span class="fw-semibold text-gold me-2">Run #${runNumber}</span>
+                                        <span class="text-muted-custom small me-2">${formattedDate}</span>
+                                        ${scoreBadge}
+                                    </div>
+                                </button>
+                            </h2>
+                            <div id="${collapseId}" class="accordion-collapse collapse" aria-labelledby="${headingId}" data-bs-parent="#practice-runs-accordion">
+                                <div class="accordion-body bg-dark text-cream border-top border-secondary p-3">
+                                    <!-- Visual Summary Cards -->
+                                    ${visualSummaryHtml}
+
+                                    <!-- Swara Performance Sequence Map -->
+                                    ${performanceMapHtml}
+
+                                    <!-- Recorded Mistake / Difficulty Breakdown -->
+                                    ${breakdownHtml}
+
+                                    <!-- Focus for Your Next Practice -->
+                                    ${focusSummaryHtml}
+
+                                    <h6 class="text-gold mt-3 mb-1 small">Recorded Swara Attempts:</h6>
+                                    ${attemptsHtml}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+
+                    historyAccordionEl.insertAdjacentHTML('beforeend', itemHtml);
+                });
+
+                historyAccordionEl.style.display = 'block';
+
+            } catch (err) {
+                console.warn('Practice history retrieval failed:', err);
+                if (historyLoadingEl) historyLoadingEl.style.display = 'none';
+                if (historyErrorEl && historyErrorTextEl) {
+                    historyErrorTextEl.textContent = `Could not load past practice runs: ${err.message}`;
+                    historyErrorEl.style.display = 'block';
+                }
+            }
+        }
+
+        if (refreshHistoryBtn) {
+            refreshHistoryBtn.addEventListener('click', function() {
+                loadPracticeHistory();
+            });
+        }
+
+        loadPracticeHistory();
     });
 </script>
 {% endif %}
